@@ -1513,7 +1513,10 @@ void main() {
     if (kind == 16) {
         gl_Position = vec4(p.x * u_text_scale.x + u_text_offset.x,
                            p.z * u_text_scale.y + u_text_offset.y, 0.0, 1.0);
-        gl_PointSize = clamp(a_size * 80.0 * u_hud_scale, 1.2 * u_hud_scale, 6.0 * u_hud_scale);
+        // 点的大小要跟着“字的实际高低”走，不能只跟屏幕高度走：
+        // 竖屏字被压小，点若还是按屏高放大，笔画就粗而稀，看起来发虚发暗
+        float tsz = u_hud_scale * clamp(u_text_scale.y, 0.55, 1.15);
+        gl_PointSize = clamp(a_size * 80.0 * tsz, 1.2 * tsz, 6.0 * tsz);
         v_color = a_color * intro_gain;
         return;
     }
