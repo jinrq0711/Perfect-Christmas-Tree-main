@@ -4,13 +4,6 @@
 >
 > 一个 140 KB 的 `index.html`：60 万颗粒子堆成的圣诞树，有极光、流星、烟花和开场动画。不联网、不装任何东西，电脑手机同一个文件。
 
-![桌面效果](screenshots/desktop-1280x800.png)
-
-<p align="center">
-  <img src="screenshots/phone-portrait.png" width="270" alt="手机竖屏">
-  <img src="screenshots/meteor.png" width="520" alt="流星">
-</p>
-
 ---
 
 ## ✨ 特点
