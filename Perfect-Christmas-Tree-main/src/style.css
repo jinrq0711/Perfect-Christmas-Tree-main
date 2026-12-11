@@ -74,6 +74,25 @@ html, body {
 #bar button:active { transform: scale(.92); background: rgba(255,255,255,.18); }
 #bar button.on { border-color: rgba(160, 205, 255, .6); background: rgba(120, 170, 255, .22); }
 
+/* ---------- 清屏按钮 ---------- */
+#btn-clean {
+  position: fixed; z-index: 28;
+  right: calc(var(--pad-r, 0px) + 8px + env(safe-area-inset-right));
+  top: 50%; transform: translateY(-50%);
+  width: 30px; height: 30px; border-radius: 50%; padding: 0;
+  border: 1px solid rgba(255, 255, 255, .14);
+  background: rgba(8, 14, 26, .38);
+  color: rgba(220, 235, 255, .55);
+  font-size: 13px; line-height: 1; cursor: pointer;
+  opacity: .55; transition: opacity .25s, background .25s;
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+}
+#btn-clean:hover { opacity: 1; background: rgba(20, 30, 50, .6); }
+#bar, #topright, #hint { transition: opacity .28s ease; }
+body.ui-hidden #bar,
+body.ui-hidden #topright,
+body.ui-hidden #hint { opacity: 0; pointer-events: none; }
+
 /* ---------- 帮助 ---------- */
 #help {
   position: fixed; inset: 0; z-index: 35; display: none;
@@ -199,9 +218,26 @@ html, body {
 }
 
 @media (max-width: 430px) {
-  #bar button { width: 34px; height: 34px; font-size: 15px; }
   #bar { gap: 5px; padding: 6px 7px; }
   #bar .grp { gap: 4px; }
   #quality button { width: 31px; height: 26px; font-size: 12px; }
   #btn-tune { width: 32px; height: 30px; font-size: 14px; }
+}
+
+/* 横屏：底栏强制排成一行，按钮按画布宽度收放，别挡住树脚 */
+@media (min-aspect-ratio: 1/1) {
+  #bar { flex-wrap: nowrap; }
+  #bar button {
+    width: clamp(24px, calc((var(--vw, 100vw) - 78px) / 10), 42px);
+    height: clamp(24px, calc((var(--vw, 100vw) - 78px) / 10), 42px);
+    font-size: clamp(12px, calc((var(--vw, 100vw) - 78px) / 22), 18px);
+  }
+}
+
+/* 手机横屏：屏幕矮，底栏再压扁一点，别挡住树脚 */
+@media (min-aspect-ratio: 3/2) and (max-height: 560px) {
+  #bar { bottom: calc(8px + env(safe-area-inset-bottom)); padding: 4px 6px; gap: 5px; }
+  #bar .grp { gap: 4px; }
+  #bar button { width: 34px; height: 34px; font-size: 15px; }
+  #hint { bottom: calc(56px + env(safe-area-inset-bottom)); }
 }

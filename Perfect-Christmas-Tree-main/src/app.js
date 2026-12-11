@@ -971,13 +971,13 @@
     const asp = S.aspect;
     const isPortrait = asp < 0.85;
     const k = isPortrait
-      ? 2.0
+      ? 1.55
       : Math.min(1.15, Math.max(0.86, 1.6 / asp));
     const sy = k * asp / 1.55;      // 1.55 = 点阵烘焙时的纵向系数
     S.textScale[0] = k;
     S.textScale[1] = sy;
     const tcx = isPortrait ? 0 : -0.62;
-    const tcy = isPortrait ? 0.80 : 0.60;
+    const tcy = isPortrait ? 0.66 : 0.60;
     S.textOffset[0] = tcx + 0.62 * k;
     S.textOffset[1] = tcy - 0.60 * sy;
 
@@ -1254,6 +1254,18 @@
   document.getElementById('btn-replay').addEventListener('click', (e) => {
     e.stopPropagation(); replayIntro();
   });
+
+  // 清屏：把底栏 / 右上角 / 提示都收起来，只看画面
+  function toggleClean(force) {
+    const btn = document.getElementById('btn-clean');
+    const hide = (force === undefined) ? !document.body.classList.contains('ui-hidden') : force;
+    document.body.classList.toggle('ui-hidden', hide);
+    btn.textContent = hide ? '⬆' : '⬇';
+    btn.title = hide ? '显示按钮' : '清屏（隐藏所有按钮）';
+  }
+  document.getElementById('btn-clean').addEventListener('click', (e) => {
+    e.stopPropagation(); toggleClean();
+  });
   document.getElementById('btn-meteor').addEventListener('click', (e) => {
     e.stopPropagation();
     S.meteors = !S.meteors;
@@ -1361,6 +1373,7 @@
     else if (k === 'f') randomShot();
     else if (k === 'g') togglePart('gifts');
     else if (k === 'b') togglePart('bells');
+    else if (k === 'h') toggleClean();
     else if (k === 'm') { S.meteors = !S.meteors; document.getElementById('btn-meteor').classList.toggle('on', S.meteors); toast(S.meteors ? '流星：开' : '流星：关'); }
     else if (k === 'v') volley();
     else if (k === 'r') { S.yaw = CAM_YAW; S.pitch = CAM_PITCH; S.baseDist = CAM_DIST; }
