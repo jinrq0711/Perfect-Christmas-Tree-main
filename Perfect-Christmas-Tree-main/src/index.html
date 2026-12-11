@@ -1,0 +1,101 @@
+﻿<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>完美圣诞树 · Perfect Christmas Tree</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#05070d">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="圣诞树">
+<meta name="description" content="可交互的 WebGL 粒子圣诞树：灯光、极光、烟花，手机浏览器直接观看。">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.92em' font-size='88'>🎄</text></svg>">
+<style>/*__STYLE__*/</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+
+<div id="loading">
+  <div class="load-star"></div>
+  <div class="load-title">Perfect Christmas Tree</div>
+  <div class="load-sub" id="loading-text">正在准备星光…</div>
+  <div class="load-track"><div id="loading-bar"></div></div>
+</div>
+
+<div id="hint">单指拖动旋转 · 双指缩放 · 点天空放烟花 · 点星星开关灯</div>
+<div id="toast"></div>
+
+<div id="topright">
+  <button id="btn-tune" title="画面调节（曝光 / 辉光）" aria-label="画面调节">☀</button>
+  <div id="quality" aria-label="画质">
+    <button data-q="low" title="省电">低</button>
+    <button data-q="medium" class="on" title="默认">中</button>
+    <button data-q="high" title="更细腻，需要时再生成">高</button>
+  </div>
+</div>
+
+<div id="tune"><div class="tune-card">
+  <div class="tune-row"><span>曝光</span><output id="expo-val">0.90</output></div>
+  <input id="expo" type="range" min="0.2" max="1.5" step="0.02" value="0.9" aria-label="曝光">
+  <div class="tune-row"><span>辉光</span><output id="bloom-val">0.44</output></div>
+  <input id="bloom" type="range" min="0" max="1" step="0.02" value="0.44" aria-label="辉光">
+</div></div>
+
+<div id="busy"><div class="busy-box">
+  <div id="busy-text">正在生成…</div>
+  <div class="busy-track"><div id="busy-bar"></div></div>
+</div></div>
+
+<div id="bar">
+  <div class="grp">
+    <button id="btn-fire" title="烟花" aria-label="放烟花">🎆</button>
+    <button id="btn-meteor" class="on" title="流星开关" aria-label="流星开关">🌠</button>
+    <button id="btn-gift" title="礼物盒" aria-label="礼物盒">🎁</button>
+    <button id="btn-bell" title="铃铛" aria-label="铃铛">🔔</button>
+    <button id="btn-auto" class="on" title="自动旋转" aria-label="自动旋转">🔄</button>
+  </div>
+  <div class="grp">
+    <button id="btn-light" title="灯光" aria-label="灯光">💡</button>
+    <button id="btn-shot" title="截图" aria-label="截图">📷</button>
+    <button id="btn-replay" title="重播开场动画" aria-label="重播开场动画">↺</button>
+    <button id="btn-full" title="全屏" aria-label="全屏">⛶</button>
+    <button id="btn-help" title="帮助" aria-label="帮助">?</button>
+  </div>
+</div>
+
+<div id="help">
+  <div class="help-card">
+    <h3>操作说明</h3>
+    <dl>
+      <dt>单指拖动</dt><dd>旋转视角（松手后自动旋转继续）</dd>
+      <dt>双指捏合</dt><dd>拉近 / 拉远</dd>
+      <dt>点一下天空</dt><dd>在那个位置放一朵烟花</dd>
+      <dt>点树顶星星</dt><dd>正常亮度 ⇄ 暗场灯光</dd>
+      <dt>🎁 / 🔔</dt><dd>礼物盒 / 铃铛，各自开关；默认不生成，首次开启才现建</dd>
+      <dt>↺</dt><dd>重播开场动画</dd>
+      <dt>🌠</dt><dd>流星开关，<b>默认开</b>；约 5 秒一颗，最多 4 条同时划过上半天空</dd>
+      <dt>💡</dt><dd>灯光亮度切换（也可按 <b>L</b>）</dd>
+      <dt>☀ 画质 / 调节</dt><dd>右上角选 <b>低 / 中 / 高</b>（默认「中」，高点了才生成）；☀ 打开<b>曝光 / 辉光</b>滑杆</dd>
+      <dt>🎆</dt><dd>齐射一轮烟花</dd>
+      <dt>🔄</dt><dd>自动旋转开关</dd>
+      <dt>📷 / ⛶</dt><dd>保存画面为图片 / 全屏</dd>
+      <dt>电脑键盘</dt><dd>空格 自转 · I 重播开场 · L 灯光 · F/V 烟花 · M 流星 · G 礼物 · B 铃铛 · R 复位 · S 截图 · F11 全屏 · <b>-</b> <b>=</b> 曝光 · <b>[</b> <b>]</b> 辉光</dd>
+    </dl>
+    <div class="tip">画面会在 1~2 分钟内按你的手机性能自动调整清晰度与粒子密度。<br>也可以用网址参数固定：<b>?q=0.5</b>（更省电）或 <b>?q=1.65</b>（更细腻）。</div>
+    <button id="help-close">知道了</button>
+    <div class="credit">@不睡觉的金同学<span class="sep">|</span>🍗&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;🎄圣诞快乐🔮</div>
+  </div>
+</div>
+
+<div id="nogl">
+  <div>这台设备的浏览器还不支持 <b>WebGL 2</b>，无法播放粒子圣诞树。<br>
+  请更新系统浏览器，或在电脑上打开同一个文件。</div>
+</div>
+
+<script>/*__GREETING__*/</script>
+<script>/*__SCENE__*/</script>
+<script>/*__SHADERS__*/</script>
+<script>/*__APP__*/</script>
+</body>
+</html>
