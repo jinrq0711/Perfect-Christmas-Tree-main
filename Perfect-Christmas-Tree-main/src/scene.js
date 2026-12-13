@@ -50,8 +50,6 @@ class Palette {
 }
 
 /* ---------- 几何参数（与原版一致） ---------- */
-const RIBBON_BOTTOM = 0.88, RIBBON_TOP = 9.50;
-const RIBBON_RADIUS = 3.72, RIBBON_TURNS = 4.85;
 const TREE_H = 9.30, TREE_R = 4.90, TAPER = 0.86;
 
 const clamp = (x, a, b) => x < a ? a : (x > b ? b : x);
@@ -353,13 +351,12 @@ async function buildScene(q, onProgress) {
     const pal = new Palette([[2.45, 2.95, 3.25], [2.10, 2.60, 2.95], [2.80, 3.20, 3.50]], [.40, .34, .26]);
     b.addBlock(n, (a, o) => {
       const tu = rng.r();
-      const ang = tu * TAU * 7.0 + 0.90;
-      const lev = 0.015 + 0.965 * tu;
-      const rad = TREE_R * Math.pow(1.0 - lev, TAPER) + 0.06 + rng.nrm(0, 0.012);
+      const [r, ang, z] = helixPath(tu);
+      const rad = r + rng.nrm(0, .012);
       pal.pick(rng, c);
       const jit = rng.u(.85, 1.15);
       a[o] = Math.cos(ang) * rad; a[o + 1] = Math.sin(ang) * rad;
-      a[o + 2] = 0.55 + 8.95 * lev + rng.nrm(0, 0.012);
+      a[o + 2] = z + rng.nrm(0, .012);
       a[o + 3] = c[0] * jit; a[o + 4] = c[1] * jit; a[o + 5] = c[2] * jit;
       a[o + 6] = rng.u(.030, .050); a[o + 7] = clamp(tu, 0, 1); a[o + 8] = 2; a[o + 9] = 0;
     });
@@ -545,39 +542,24 @@ async function buildScene(q, onProgress) {
   return data;
 }
 
-/* ---------- 丝带网格（极淡的连续底面） ---------- */
-function helixPath(t, phase) {
-  const rem = Math.max(1 - t, 0);
-  const r = RIBBON_RADIUS * Math.pow(rem, .90);
-  const a = TAU * RIBBON_TURNS * t + .35 + phase;
-  const z = RIBBON_BOTTOM + (RIBBON_TOP - RIBBON_BOTTOM) * t;
-  return [r, a, z];
-}
-function ribbonWidth(t) {
-  const rem = Math.max(1 - t, 0);
-  const w = (.32 + .095 * Math.pow(Math.sin(t * TAU * 2.4 + .6), 2)) * Math.sqrt(rem);
-  return Math.min(w, .72 * (RIBBON_TOP - RIBBON_BOTTOM) / .90 * rem);
+/* 丝带的柔光、灯珠和开场星尖沿同一条七圈螺线前进。 */
+function helixPath(t) {
+  const level = .015 + .965 * t;
+  return [TREE_R * Math.pow(1 - level, TAPER) + .06, TAU * 7 * t + .90, .55 + 8.95 * level];
 }
 function buildSilkRibbon(samples) {
   samples = samples || 1800;
   const verts = new Float32Array(samples * 2 * 8 * 2);
   const idx = [];
-  let vOff = 0, iOff = 0;
   for (let track = 0; track < 2; track++) {
     for (let side = 0; side < 2; side++) {
       const sign = side === 0 ? -1 : 1;
       for (let i = 0; i < samples; i++) {
         const t = i / (samples - 1);
-        const ph = .018 * track * (1 - t);
-        const [r, a, z] = helixPath(t, ph);
-        const w = ribbonWidth(t) * (track === 0 ? 1.0 : .65);
-        const slope = -.90 * RIBBON_RADIUS / (RIBBON_TOP - RIBBON_BOTTOM) *
-                      Math.pow(Math.max(1 - t, 1e-4), -.10);
-        const rr = r + sign * w * slope;
-        let col = track === 0 ? [1.05, .55, .79] : [.65, .47, .66];
-        const f = clamp((t - .78) / .17, 0, 1);
-        const ff = f * f * (3 - 2 * f);
-        col = [col[0] * (1 + ff * .18), col[1] * (1 + ff * -.035), col[2] * (1 + ff * -.62)];
+        const [r, a, z] = helixPath(t);
+        const w = (track ? .048 : .22) * Math.sqrt(1.06 - t);
+        const rr = r - sign * w * .52;
+        const col = track ? [1.2, 1.65, 2.0] : [.38, .72, 1.15];
         const o = (track * samples * 2 + i * 2 + side) * 8;
         verts[o] = rr * Math.cos(a);
         verts[o + 1] = rr * Math.sin(a);
@@ -592,10 +574,119 @@ function buildSilkRibbon(samples) {
       const k = base + i * 2;
       idx.push(k, k + 1, k + 2, k + 2, k + 1, k + 3);
     }
-    vOff += samples * 2;
-    iOff += (samples - 1) * 6;
   }
   return { verts, indices: new Uint16Array(idx) };
+}
+
+/* 雪橇队的局部坐标，朝 +X 飞行。只采样一次，运动在顶点着色器中计算。
+   沿用十浮点格式，z 为车/鹿编号，kind 为部件，speed 为关节或缰绳参数。 */
+function buildSleigh() {
+  const rng = new RNG(1225), data = [];
+  // 远处雪橇用低饱和的银杏色和灰玫瑰色，把最亮的暖金留给树上的流光。
+  const gold = [1.23,1.10,.93], ivory = [1.33,1.35,1.40], frost = [.75,.94,1.13];
+  const red = [.89,.35,.33], fur = [.76,.67,.56], pine = [.32,.59,.59];
+  let actor = 0;
+  function point(x,y,col,gain,size=3.7,part=0,param=0) {
+    gain *= rng.u(.45,1.55);
+    data.push(x,y,actor, col[0]*gain,col[1]*gain,col[2]*gain,
+              size*rng.u(.84,1.16),rng.r()*TAU,part,param);
+  }
+  function oval(x,y,rx,ry,col,gain=1,angle=0) {
+    const c=Math.cos(angle), s=Math.sin(angle);
+    const n=Math.ceil(Math.PI*rx*ry*.39);
+    for(let i=0;i<n;i++){
+      const a=rng.r()*TAU, r=Math.sqrt(rng.r());
+      const u=rx*r*Math.cos(a), v=ry*r*Math.sin(a);
+      point(x+c*u-s*v,y+s*u+c*v,col,gain*(.84+.4*r));
+    }
+  }
+  // 沿折线按弧长撒点，线端可逐渐收细。
+  function stroke(col,gain,width,coords,endWidth=width) {
+    for(let k=2;k<coords.length;k+=2) {
+      const x=coords[k-2], y=coords[k-1], dx=coords[k]-x, dy=coords[k+1]-y;
+      const len=Math.hypot(dx,dy);
+      const n=Math.ceil(len*(.96+.21*width));
+      for(let i=0;i<n;i++){
+        const f=(i+rng.r())/n, w=width+(endWidth-width)*(k-2+2*f)/(coords.length-2);
+        const d=rng.nrm(0,w*.31)/len;
+        point(x+dx*f-dy*d,y+dy*f+dx*d,col,gain,3.25);
+      }
+    }
+  }
+  function jewel(x,y,col,size) {
+    point(x,y,col,2.2,size,6);
+  }
+  // 细金滑轨和卷起的橇头。
+  stroke(gold,1.4,1.6,[-81,-38, 48,-38, 67,-35, 79,-29, 85,-20, 84,-12, 78,-9, 73,-13, 76,-18]);
+  for (const x of [-49,23]) stroke(gold,.9,2,[x,-26,x+9,-37]);
+  // 后座的礼物袋和礼盒
+  oval(-45,16,25,28,fur,.98,-.42);
+  stroke(gold,1.1,5,[-55,38,-66,51,-50,48,-47,52,-52,38]);
+  stroke(red,1.4,2,[-60,38,-51,35]);
+  stroke(pine,1,17,[-27,15,-27,40]);
+  stroke(ivory,.8,1.5,[-27,17,-27,43]);
+  stroke(gold,.85,1.5,[-38,36,-18,36]);
+  // 红衣、尖帽、白绒边和飘落的帽球。
+  oval(6,21,23,26,red,1.2,.18);
+  oval(11,52,15,14,[.91,.68,.56],1);
+  stroke(red,1.55,26,[12,64,5,72,-8,75,-22,65,-26,57],2);
+  stroke(ivory,1.5,4,[-6,58,3,63,15,64,25,60]);
+  oval(-26,56,5,5,ivory,1.6);
+  oval(27,52,4,3,[1.04,.55,.43],1.1);
+  oval(15,40,12,14,ivory,1.36,.25);
+  stroke(ivory,1.4,8,[21,45,29,37,25,30,15,27],1);
+  stroke(red,1.35,11,[10,22,26,15,44,26]);
+  stroke(frost,1.5,4,[38,19,44,28]);
+  oval(48,27,5,5,gold,1.3);
+  // 酒红橇身和镶金边
+  for(let i=0;i<1600;i++){
+    const x=rng.u(-76,65), t=(x+76)/141;
+    const low=-27+41*Math.pow(2*t-1,4);
+    const high=4+25*Math.exp(-t*7)+10*t*t*t*t;
+    point(x,rng.u(low,high),red,.86);
+  }
+  stroke(gold,1.35,2.1,[-76,28,-62,14,-43,7,-17,4,32,5,52,9,66,16]);
+  stroke(gold,1.15,2.1,[-76,27,-68,0,-54,-17,-33,-25,25,-25,43,-19,56,-9,66,16]);
+  stroke(ivory,.8,1,[-23,-6,-7,-17,9,-6,24,-17,40,-6]);
+  jewel(67,16,gold,16); jewel(-77,28,frost,11); jewel(-7,-17,gold,12);
+  // 三只驯鹿。每条腿的纵向坐标交给关节插值，近侧和远侧错开步幅。
+  for(actor=1;actor<=3;actor++){
+    oval(-3,1,30,12,fur,1.12);
+    oval(-23,0,12,12,fur);
+    oval(19,2,12,14,fur,1.12);
+    stroke(ivory,.77,6,[-29,3,-39,9,-43,14],.6);
+    stroke(ivory,.66,1.5,[-28,10,-14,13,14,12,23,21,30,35]);
+    stroke(fur,1.2,15,[18,4,27,19,35,32],8);
+    stroke(ivory,.88,4,[28,6,35,16,38,26],1);
+    oval(38,33,11,8,fur,1.35);
+    stroke(ivory,.86,6,[40,33,50,29,55,30],3);
+    oval(52,30,5,3,fur,1.22);
+    stroke(gold,1.15,4,[33,35,20,41],.3);
+    // 鹿角主枝与分叉
+    stroke(ivory,1.05,2.3,[36,38,30,47,18,52,12,59,10,68],.5);
+    stroke(gold,.98,1.55,[29,47,26,56,28,64],.45);
+    stroke(gold,1.05,1.65,[20,51,17,62,19,68],.35);
+    stroke(ivory,.94,1.4,[33,42,37,49,37,56],.5);
+    stroke(ivory,.9,1.4,[16,54,7,56,1,63],.35);
+    stroke(gold,1.1,2,[32,43,23,45,8,45,2,50],.5);
+    stroke(red,1.5,3,[21,20,35,13]);
+    jewel(34,12,gold,12);
+    jewel(56,30,actor===3 ? [1.65,.38,.30] : ivory,actor===3 ? 14 : 6);
+    jewel(10,68,frost,7);
+    jewel(-21,11,ivory,8);
+    for(let leg=1;leg<=4;leg++){
+      for(let i=0;i<96;i++){
+        const f=i/95;
+        point(f,rng.nrm(0,2.4-2*f),f>.93 ? ivory : gold,leg%2 ? .89 : .48,3.1,leg);
+      }
+    }
+    for(let i=0;i<154;i++) point(0,0,gold,.55,2.45,5,i/153);
+  }
+  // 从滑轨飘散的余光。每粒星尘循自己的周期运动。
+  actor=0;
+  for(let i=0;i<940;i++) point(rng.nrm(0,1),rng.nrm(0,1),
+    rng.r()<.62?gold:frost,rng.u(.38,1.5),rng.u(2.7,7.1),7,rng.r());
+  return new Float32Array(data);
 }
 
 /* ---------- 礼物盒（kind 17） / 铃铛（kind 18）——默认不生成，按需生成 ---------- */

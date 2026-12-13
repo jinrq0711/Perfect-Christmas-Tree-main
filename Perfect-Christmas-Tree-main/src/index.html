@@ -15,6 +15,10 @@
 </head>
 <body class="opening">
 <canvas id="gl"></canvas>
+<aside id="score" hidden aria-label="圣诞树程序列">
+  <button type="button" id="score-follow" title="暂停跟随" aria-label="暂停跟随" aria-pressed="false">scene.js</button>
+  <div id="score-lines" aria-label="场景代码节选"></div>
+</aside>
 <button id="skip" type="button">跳过开场 <span aria-hidden="true">›</span></button>
 <button id="snow-heart" type="button" hidden aria-label="点击雪花中心，点亮圣诞树">
   <span aria-hidden="true">轻点雪花中心</span>
@@ -51,6 +55,15 @@
   <div class="busy-track"><div id="busy-bar"></div></div>
 </div></div>
 
+<button id="btn-flow" type="button" title="开启流光丝带" aria-label="PLUS 流光丝带" aria-pressed="false">
+  <span class="plus-face">
+    <svg class="plus-star" viewBox="0 0 20 20" aria-hidden="true" fill="currentColor">
+      <path d="M8.2 1C9.1 7.2 10.1 8.9 16 10.3C10.1 11.6 9.1 13.1 8.2 19.6C7.2 13.1 6.1 11.6.4 10.3C6.1 8.9 7.2 7.2 8.2 1Z"/>
+      <path d="M16 0Q16.5 3.6 19.8 4.1Q16.5 4.6 16 8.2Q15.5 4.6 12.2 4.1Q15.5 3.6 16 0Z"/>
+    </svg>
+    PLUS
+  </span>
+</button>
 <button id="btn-clean" title="清屏（隐藏所有按钮）" aria-label="清屏">⬇</button>
 
 <div id="bar">
@@ -59,11 +72,13 @@
     <button id="btn-meteor" class="on" title="流星开关" aria-label="流星开关">🌠</button>
     <button id="btn-gift" title="礼物盒" aria-label="礼物盒">🎁</button>
     <button id="btn-bell" title="铃铛" aria-label="铃铛">🔔</button>
+    <button id="btn-santa" title="取消本次飞行" aria-label="圣诞老人飞过一次" aria-pressed="true" class="on">🎅</button>
     <button id="btn-auto" class="on" title="自动旋转" aria-label="自动旋转">🔄</button>
   </div>
   <div class="grp">
     <button id="btn-light" title="灯光" aria-label="灯光">💡</button>
     <button id="btn-shot" title="截图" aria-label="截图">📷</button>
+    <button id="btn-code" title="打开左侧程序列" aria-label="左侧程序列" aria-controls="score" aria-expanded="false">&lt;/&gt;</button>
     <button id="btn-replay" title="重播开场动画" aria-label="重播开场动画">↺</button>
     <button id="btn-full" title="全屏" aria-label="全屏">⛶</button>
     <button id="btn-help" title="帮助" aria-label="帮助">?</button>
@@ -78,12 +93,15 @@
       <dt>双指捏合</dt><dd>拉近 / 拉远</dd>
       <dt>点一下天空</dt><dd>在那个位置放一朵烟花</dd>
       <dt>点树顶星星</dt><dd>正常亮度 ⇄ 暗场灯光</dd>
+      <dt>✦ PLUS</dt><dd>轻点右侧 PLUS，让星光飞向树顶，逐层点亮流光丝带。再点一次恢复冰蓝灯带。</dd>
       <dt>🎁 / 🔔</dt><dd>礼物盒 / 铃铛，各自开关；默认不生成，首次开启才现建</dd>
       <dt>↺</dt><dd>重播开场。雪花成形后轻点中心继续，或点右上角「跳过开场」直接看树。</dd>
       <dt>🌠</dt><dd>流星开关，<b>默认开</b>；约 5 秒一颗，最多 4 条同时划过上半天空</dd>
       <dt>💡</dt><dd>灯光亮度切换（也可按 <b>L</b>）</dd>
       <dt>☀ 画质 / 调节</dt><dd>右上角选 <b>低 / 中 / 高</b>（默认「中」，高点了才生成）；☀ 打开<b>曝光 / 辉光</b>滑杆</dd>
       <dt>🎆</dt><dd>齐射一轮烟花</dd>
+      <dt>🎅</dt><dd>首次开场后自动飞过一次。亮起时可取消，熄灭后点一下再飞一趟。</dd>
+      <dt>&lt;/&gt;</dt><dd>在左侧夜空逐行浮现代码。轻点文件名可暂停翻阅，再点继续。开启后点 ↺ 可看开场对应的代码。</dd>
       <dt>🔄</dt><dd>自动旋转开关</dd>
       <dt>📷 / ⛶</dt><dd>保存画面为图片 / 全屏</dd>
       <dt>电脑键盘</dt><dd>空格 自转 · I 重播开场 · L 灯光 · F/V 烟花 · M 流星 · G 礼物 · B 铃铛 · R 复位 · S 截图 · F11 全屏 · <b>-</b> <b>=</b> 曝光 · <b>[</b> <b>]</b> 辉光</dd>

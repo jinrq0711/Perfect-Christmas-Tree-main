@@ -324,6 +324,34 @@ void main() {
     v_light = light * power * min(1.,.22+.78*px/1.55);
 }`;
 
+/* PLUS 的星芒从按钮位置起飞，沿弧线落在树顶。和冰晶共享光斑。 */
+const VS_PLUS = `#version 300 es
+precision highp float;
+uniform float u_age, u_scale;
+uniform vec2 u_start, u_end, u_res;
+out vec3 v_light;
+out float v_rays;
+void main() {
+    float n = float(gl_VertexID);
+    float seed = fract(n*.618034);
+    float lag = .42*seed;
+    float t = clamp((u_age-lag)/.62,0.,1.);
+    float f = t*t*(3.-2.*t);
+    vec2 mid = mix(u_start,u_end,.48);
+    mid.y += min(.38, .64*abs(u_start.y-u_end.y)+.1);
+    vec2 pos = mix(mix(u_start,mid,f),mix(mid,u_end,f),f);
+    float dust = step(100.,n);
+    float a = n*2.4+u_age*3.;
+    pos += vec2(cos(a),sin(a))*seed*(2.+dust*17.*fract(n*.733))*u_scale/u_res;
+    float fade = smoothstep(.0,.11,t)*(1.-smoothstep(.82,1.,t))*(1.-seed);
+    v_rays = n==0. ? 1. : 0.;
+    float size = mix(5.,2.+5.*fract(n*.41),dust);
+    gl_PointSize = clamp((n==0. ? 35. : size)*u_scale,1.5,72.);
+    gl_Position = vec4(pos,0.,1.);
+    v_light = mix(vec3(1.7,1.05,.38),vec3(.43,.81,1.3),seed*seed)
+            *fade*(n==0. ? 4. : mix(.65,1.2,dust));
+}`;
+
 const FS_FROST = `#version 300 es
 precision highp float;
 in vec3 v_light;
@@ -340,6 +368,21 @@ void main() {
     fragColor = vec4(v_light*glow,1.);
 }`;
 
+// 三段有长尾的光束沿灯带上行，亮头后跟着较慢的冰蓝余光。
+const RIBBON_FLOW = `
+// x 是点亮进度，y 只在开启时允许出现下落的光带。
+uniform vec2 u_flow;
+float waveHeight() { return 1.16 - 1.33*u_flow.x; }
+float ribbonMix(float height) {
+    return smoothstep(-.065,.09,height-waveHeight())*smoothstep(.65,.93,u_intro);
+}
+vec2 current(float t) {
+    float d = fract(3.85*t - u_time*.43 + .12*sin(t*11.) + .68)-.68;
+    float wave = exp(-abs(d)* (d>0. ? 35. : 7.));
+    float crest = exp(-d*d*1250.);
+    return vec2(wave,crest)*smoothstep(.85,1.,u_intro);
+}`;
+
 /* ---------------- 主粒子 ---------------- */
 const VS_PARTICLE = `#version 300 es
 precision highp float;
@@ -350,7 +393,9 @@ uniform float u_pixel_scale;
 uniform float u_keep;
 uniform float u_hud_scale;
 uniform vec2 u_text_scale;
-uniform vec2 u_text_offset;
+uniform vec4 u_text_path;
+uniform vec2 u_text_motion;
+uniform vec4 u_text_view; // 镜头距离、俯仰余弦与正弦、半视角正切
 in vec3 a_pos;
 in vec3 a_color;
 in float a_size;
@@ -362,6 +407,79 @@ out float v_phase;
 out float v_speed;
 flat out int v_kind;
 ${INTRO_PATH}
+${RIBBON_FLOW}
+
+// 加法粒子不写入深度。在不同纵深采样视线与树冠的距离，柔化枝叶边缘。
+float behindPine(vec2 point) {
+    float dist = u_text_view.x, c = u_text_view.y, s = u_text_view.z;
+    vec2 slope = point*vec2(u_text_motion.y,1.)*u_text_view.w;
+    float denom = max(.01,c+s*slope.y);
+    float gap = 10.;
+    for (int i=-6; i<=6; ++i) {
+        float d = .81*float(i);
+        float dz = (slope.y*dist + d*(s-c*slope.y))/denom;
+        float h = (4.65+dz)/9.30;
+        float x = slope.x*(dist - s*dz - c*d);
+        float radius = 4.90*pow(clamp(1.-h,0.,1.),.86);
+        float edge = max(length(vec2(x,d))-radius,9.30*max(-h,h-1.));
+        gap = min(gap,edge);
+    }
+    return smoothstep(-.12,.34,gap);
+}
+
+// 每个字点保留自己的笔画坐标，离开笔画后才进入螺旋光束。
+vec2 weaveGreeting(vec2 glyph, inout vec3 light, inout float size) {
+    float t = u_text_motion.x;
+    float aspect = u_text_motion.y;
+    vec2 from = u_text_path.xy, dest = u_text_path.zw;
+    if (t <= 0.) return from + glyph;
+    if (t >= 1.) return dest + glyph;
+
+    float pen = clamp((a_pos.x+.885)/.53,0.,1.);
+    float seed = a_phase/6.2831853;
+    float dust = (a_speed-.25)/.85;
+    float release = smoothstep(0.,.195,t-.12*(1.-pen)-.035*dust);
+    float settle = smoothstep(.655,.85,t-.115*pen-.035*seed);
+    float woven = release*(1.-settle);
+    float scatter = 4.*woven*(1.-woven);
+    vec2 letter = mix(from,dest,step(.5,t)) + glyph;
+    float travel = smoothstep(.125,.875,t);
+    float stretch = 4.*travel*(1.-travel);
+    // 横屏光丝从树冠左侧绕入，穿越高度跟随镜头中的树梢。
+    float span = .62;
+    float lengthX = .36+.55*stretch;
+    float x = mix(-span,span,travel) + (seed-.5)*lengthX;
+    float u = clamp(.5+.5*x/span,0.,1.);
+    vec4 branch = u_mvp*vec4(0.,0.,7.18,1.);
+    float level = branch.y/branch.w;
+    float base = mix(from.y,dest.y,smoothstep(0.,1.,u));
+    float y = mix(base,level,1.-smoothstep(0.,span,abs(x)));
+    y += .058*sin(6.2831853*u);
+
+    // 四缕白纱共用弧线，半径与相位略有差别，光芯外散开一层薄雾。
+    float strand = min(3.,floor(4.*dust));
+    float angle = seed*10.6 - t*6.8 + strand*1.5708;
+    float front = .5+.5*cos(angle);
+    float taper = sin(3.14159*seed);
+    float radius = .076*(.12+.88*taper)*(.72+.12*strand);
+    vec2 line = vec2(x,y + radius*sin(angle));
+    float rnd = fract(a_size*731.7 + seed*13.);
+    float halo = pow(rnd,4.);
+    float theta = dust*91.7 + seed*42. - t*3.;
+    vec2 radial = vec2(cos(theta)/aspect,sin(theta));
+    float spread = (.0018+.039*halo)*(.6+.4*taper);
+    line += radial*spread;
+    vec2 point = mix(letter,line,woven);
+    point += radial*scatter*(.012+.073*rnd);
+
+    // 加宽光斑时同步降低单位面积亮度，保留静止文字的亮度与颜色。
+    float softness = 1.+woven*(1.72+1.5*halo);
+    float veil = (.72+.75*front)*(.5+.5*taper);
+    float visible = mix(1.,behindPine(point),smoothstep(.08,.72,woven));
+    light = mix(light,vec3(veil),woven)*visible*(1.-.48*scatter)/(softness*softness);
+    size *= softness;
+    return point;
+}
 
 void main() {
     int kind = int(a_kind + 0.5);
@@ -369,6 +487,7 @@ void main() {
     vec3 p = a_pos;
     float intro_gain = 1.0;
     float intro_size = 1.0;
+    vec3 tint = a_color;
     v_phase = a_phase;
     v_speed = a_speed;
     v_kind = kind;
@@ -476,6 +595,44 @@ void main() {
             intro_size *= 1.0 + .18*wave;
         }
     }
+    if (kind == 2 && u_flow.x>0. && u_intro > .65) {
+        float lit = ribbonMix(a_pos.z/9.30);
+        vec2 flow = current(a_phase);
+        float seed = fract(float(gl_VertexID % 4096)*.618034);
+        float flicker = pow(.5+.5*sin(u_time*(2.4+2.6*seed)+hk*63.), 6.);
+        float spread = smoothstep(.18,1.,seed);
+        float width = sqrt(1.04-a_phase)*lit;
+        // 一部分星屑从芯线散出，组成两条起伏的细丝。
+        float twist = a_phase*138. - u_time*1.7;
+        float offset = (.14*(hk-.5)*2. + .09*sin(twist+seed*6.28))*spread*width;
+        p.z += offset;
+        p.xy *= 1. - .50*offset/max(length(p.xy),.15);
+        float bead = .5+.5*sin(a_phase*1120. - u_time*3.6 + 2.*sin(a_phase*135.));
+        float sparkle = smoothstep(.955,1.,seed)*flicker;
+        float pulse = .38 + .46*bead + 1.32*flow.x + 1.2*flow.y + flicker*.78;
+        intro_gain *= mix(1.,pulse*(1.+sparkle*3.),lit);
+        intro_size *= 1. + lit*(.36*spread + .38*flow.x + sparkle*2.9);
+        vec3 silk = mix(tint*vec3(.62,.94,1.24),vec3(4.4,2.97,1.62),
+                        min(1.,flow.x*1.45 + .45*sparkle));
+        tint = mix(tint,silk,lit);
+        // 稀疏四角星，不同节拍轮流闪动，向树顶逐渐变细。
+        if(seed>.993) {
+            v_speed = lit*pow(flicker,3.);
+            intro_gain *= 1.+1.8*v_speed;
+            tint = mix(tint,vec3(3.8,4.4,4.8),v_speed);
+        }
+    }
+    // 光锋沿树的实际高度下降，拖动视角时也贴在树枝上。
+    if (u_flow.y>.5 && u_flow.x<1. && u_intro>=1. &&
+        (kind==1 || kind==2 || kind==3 || kind==7 || kind==8 || kind==10 || kind==11)) {
+        float delta = a_pos.z/9.30 - waveHeight();
+        float wave = 1.-smoothstep(.015,.145,abs(delta));
+        float core = 1.-smoothstep(.0,.048,abs(delta));
+        float strength = wave*(1.-smoothstep(4.96,5.6,length(a_pos.xy)));
+        intro_gain *= 1.+strength*(.94+.45*core);
+        intro_size *= 1.+.17*strength;
+        tint *= mix(vec3(1.),vec3(1.94,1.03,.61),strength*core);
+    }
     if (intro_gain <= .0001) {
         gl_Position = vec4(2.,2.,2.,1.);
         gl_PointSize = 1.;
@@ -483,13 +640,13 @@ void main() {
         return;
     }
     if (kind == 16) {
-        gl_Position = vec4(p.x * u_text_scale.x + u_text_offset.x,
-                           p.z * u_text_scale.y + u_text_offset.y, 0.0, 1.0);
-        // 点的大小要跟着“字的实际高低”走，不能只跟屏幕高度走：
-        // 竖屏字被压小，点若还是按屏高放大，笔画就粗而稀，看起来发虚发暗
+        vec2 glyph = (p.xz - vec2(-.62,.60))*u_text_scale;
         float tsz = u_hud_scale * clamp(u_text_scale.y, 0.55, 1.15);
-        gl_PointSize = clamp(a_size * 80.0 * tsz, 1.2 * tsz, 6.0 * tsz);
-        v_color = a_color * intro_gain;
+        float size = clamp(a_size * 80.0 * tsz, 1.2 * tsz, 6.0 * tsz);
+        vec3 light = a_color * intro_gain;
+        gl_Position = vec4(weaveGreeting(glyph,light,size),0.,1.);
+        gl_PointSize = size;
+        v_color = light;
         return;
     }
     vec4 clip = u_mvp * vec4(p, 1.0);
@@ -503,6 +660,10 @@ void main() {
     if (kind == 15) sz *= 1.20;
     if (kind == 9) sz *= 1.6;
     float max_size = 12.0;
+    if (kind == 2 && v_speed>0.) {
+        max_size = 54.;
+        sz = max(sz, v_speed*(.82-.37*a_phase)*u_pixel_scale/max(clip.w,.1));
+    }
     if (kind == 9) max_size = 153.6;
     else if (kind == 6) max_size = 96.0;
     else if (kind == 12) max_size = 52.0;
@@ -515,11 +676,11 @@ void main() {
     else if (kind == 17) max_size = 9.0;
     else if (kind == 18) max_size = 9.0;
     gl_PointSize = clamp(sz, 1.5, max_size);
-    v_color = a_color * intro_gain;
+    v_color = tint * intro_gain;
     float axis_w = (u_mvp * vec4(0.0, 0.0, p.z, 1.0)).w;
     float facing = clamp((axis_w - clip.w) / max(length(p.xy), .05), -1.0, 1.0);
     if (kind == 1 || kind == 2 || kind == 8) {
-        v_color *= .48 + .52 * smoothstep(-.65, .65, facing);
+        v_color *= mix(kind == 2 ? .14 : .48,1.,smoothstep(-.65,.65,facing));
     } else if (kind == 3 || kind == 11) {
         v_color *= .78 + .22 * smoothstep(-.65, .65, facing);
     }
@@ -593,6 +754,10 @@ void main() {
         glow = .90*exp(-rr*14.0)+.115*exp(-rr*2.6);
     } else if (v_kind == 2) {
         glow = 1.10*exp(-rr*18.0)+.020*exp(-rr*3.0);
+        if(v_speed>.08) {
+            float rays = exp(-min(abs(p.x),abs(p.y))*60.-rr*3.6);
+            glow = mix(glow,exp(-rr*110.)+.20*rays+.022*exp(-rr*6.),smoothstep(.08,.45,v_speed));
+        }
     } else if (v_kind == 3) {
         glow = .85*exp(-rr*13.0)+.105*exp(-rr*2.3);
     } else if (v_kind == 4) {
@@ -755,7 +920,6 @@ uniform mat4 u_mvp;
 uniform float u_time;
 uniform float u_spin;
 uniform float u_intro;
-uniform vec3 u_core;
 in vec3 a_pos;
 in vec3 a_color;
 in float a_edge;
@@ -767,15 +931,12 @@ void main() {
     vec3 p = a_pos;
     float a = u_time * u_spin;
     p.xy = mat2(cos(a), -sin(a), sin(a), cos(a)) * p.xy;
-    if (u_intro < 1.0) {
-        p = u_core + (p - u_core) * smoothstep(0.10, 0.95, u_intro);
-    }
     vec4 clip = u_mvp * vec4(p, 1.0);
     gl_Position = clip;
     v_edge = a_edge;
     float axis_w = (u_mvp * vec4(0.0,0.0,p.z,1.0)).w;
     float facing = clamp((axis_w-clip.w)/max(length(p.xy),.05),-1.0,1.0);
-    v_color = a_color * (.48+.52*smoothstep(-.65,.65,facing));
+    v_color = a_color * (.10+.90*smoothstep(-.65,.65,facing));
     v_progress = a_progress;
 }`;
 
@@ -787,14 +948,162 @@ in vec3 v_color;
 in float v_edge;
 in float v_progress;
 out vec4 fragColor;
+${INTRO_PATH}
+${RIBBON_FLOW}
 void main() {
-    float center = pow(max(0.0, 1.0 - abs(v_edge)), .80);
-    float shimmer = .84 + .16 * sin(v_progress * 200.0 - u_time * 1.6);
+    float lit = ribbonMix((.55+8.95*(.015+.965*v_progress))/9.30);
+    vec2 flow = current(v_progress)*lit;
+    float center = pow(max(0.,1.-abs(v_edge)),1.6);
+    float shimmer = .78 + lit*.22*sin(v_progress*240. - u_time*3.2);
     float envelope = smoothstep(0.0, .018, v_progress) *
                      (1.0 - smoothstep(.97, 1.0, v_progress));
-    float intensity = .045 * center * shimmer * envelope
-                    * smoothstep(0.15, 0.80, u_intro);
-    fragColor = vec4(v_color * intensity, intensity);
+    float on = smoothstep(-.002,.016,leadAt(u_intro)-v_progress);
+    float intensity = (.042+.24*flow.x+.27*flow.y)*center*shimmer*envelope*on;
+    vec3 tint = mix(vec3(1.),vec3(2.75,1.06,.38),smoothstep(.1,.78,flow.x));
+    fragColor = vec4(v_color*tint*intensity, intensity);
+}`;
+
+/* 远景雪橇。俯仰影响整条弧线，横向飞行只随时间推进。 */
+const VS_SLEIGH = `#version 300 es
+precision highp float;
+in vec3 a_pos;
+in vec3 a_color;
+in float a_size, a_phase, a_kind, a_speed;
+uniform vec2 u_view; // 宽高比、渲染高度
+uniform vec4 u_path; // 半程、树顶上方的高度、左右落差
+uniform float u_age, u_duration, u_dir, u_unit;
+uniform float u_dissolve; // 正值为散开进度，负值只淡出
+out vec3 v_light;
+out float v_flare;
+
+float stride(float id) { return u_age*6.2 - id*1.53; }
+
+// 肩胛和后臀分别驱动上臂、胫骨与蹄子，四条腿分相收拢、向前蹬伸。
+vec2 hoof(float leg, float phase) {
+    bool front = leg<2.5;
+    float nearSide = mod(leg,2.);
+    float a = phase + (nearSide-.5)*1.35;
+    float reach = .5+.5*sin(a);
+    vec2 root = vec2(front?19.:-22.,-4.);
+    vec2 knee = front ? vec2(6.+11.*reach,-12.+6.*reach)
+                      : vec2(8.-16.*reach,-9.);
+    vec2 hock = front ? vec2(-12.+26.*reach,-7.+4.*cos(a))
+                      : vec2(-15.,-7.+6.*reach);
+    vec2 foot = front ? vec2(-9.+20.*reach,-9.+4.*reach)
+                      : vec2(7.-20.*reach,-12.+9.*reach);
+    float s = a_pos.x;
+    return root + knee*clamp(s*2.5,0.,1.) + hock*clamp((s-.40)/.31,0.,1.)
+                + foot*clamp((s-.71)/.29,0.,1.) + vec2(0.,a_pos.y);
+}
+
+// 左侧提早转弯，避开横屏的祝福语。
+vec2 route(float t) {
+    float side = u_dir*t;
+    float drop = u_path.z*smoothstep(.08,.40,-side) + u_path.w*smoothstep(.10,.85,side);
+    return vec2(side*u_path.x, u_path.y-drop);
+}
+
+float track(float time, float offset) {
+    return 2.*time/u_duration - 1. + (offset-195.)*u_unit/u_path.x;
+}
+
+// 滑轨末端既是雪橇的旋转支点，也是星尘的发射点。
+vec2 runner(float time) {
+    return route(track(time,-55.)) + vec2(0.,(-54.+2.6*sin(time*2.3))*u_unit);
+}
+
+vec2 place(float id, vec2 local) {
+    float t = track(u_age,id<.5 ? 0. : 155.+135.*(id-1.));
+    vec2 tangent = route(t+.025)-route(t-.025);
+    float tilt = .72*atan(tangent.y,abs(tangent.x));
+    vec2 anchor;
+    if (id<.5) {
+        anchor = runner(u_age);
+        local -= vec2(-55.,-37.);
+    } else {
+        anchor = route(t)+vec2(0.,5.8*sin(stride(id))*u_unit);
+        local.y -= 17.;
+    }
+    float c = cos(tilt), s = sin(tilt);
+    vec2 q = mat2(c,s,-s,c)*local;
+    return anchor + vec2(u_dir*q.x,q.y)*u_unit;
+}
+
+void main() {
+    float id = a_pos.z;
+    int part = int(a_kind+.5);
+    vec2 p = a_pos.xy;
+    float flicker = .5+.5*sin(a_phase*12.+u_age*(2.+a_phase*.55));
+    float light = .40+.18*flicker + .30*pow(flicker,7.);
+    float size = a_size;
+    v_flare = 0.;
+    if (part>=1 && part<=4) p = hoof(a_kind,stride(id));
+    vec2 pos;
+    if (part==5) {
+        float s = a_speed;
+        vec2 hand = id<1.5 ? vec2(48.,27.) : vec2(31.,14.);
+        vec2 start = place(id-1.,hand);
+        vec2 end = place(id,vec2(29.,14.));
+        pos = mix(start,end,s);
+        pos.y -= u_unit*(14.+2.*sin(u_age*3.6+id))*4.*s*(1.-s);
+    } else if (part==7) {
+        // 沿同一条弧线回溯每颗星尘出生时的滑轨位置。
+        float life = 1.25+.75*a_speed;
+        float age = fract(a_phase + u_age/life);
+        float birth = u_age-age*life;
+        pos = runner(birth);
+        pos += u_unit*age*vec2(19.*a_pos.x,29.*a_pos.y-24.*age+9.*sin(7.*age+birth));
+        light *= step(0.,birth);
+        light *= pow(1.-age,1.85)*(.46+1.95*pow(.5+.5*sin(a_phase+u_age*9.),5.));
+        size *= 1.20;
+    } else {
+        pos = place(id,p);
+        if (part==6) {
+            light = .65+.19*sin(u_age*5.+a_phase);
+            v_flare = 1.;
+        }
+    }
+    // 取消时 u_age 停在最后一次飞行的位置，沿原切线滑行，逐粒松开。
+    vec3 tint = a_color;
+    if (u_dissolve < 0.) {
+        light *= 1.-smoothstep(0.,1.,-u_dissolve);
+    } else if (u_dissolve > 0.) {
+        float t = u_dissolve;
+        float s = 2.*u_age/u_duration-1.;
+        vec2 center = route(s);
+        vec3 seed = fract(float(gl_VertexID)*vec3(.618034,.414214,.754878)+a_phase*vec3(.81,1.71,3.2));
+        float along = clamp(.5+u_dir*(pos.x-center.x)/(560.*u_unit),0.,1.);
+        float delay = .19*(1.-along)+.16*seed.x;
+        float a = clamp((t-delay)/mix(.53,1.-delay,seed.y),0.,1.);
+        float coast = .29*(1.-exp(-5.*t));
+        pos += (route(s+2.*coast/u_duration)-center)*(part==7 ? .2 : 1.);
+        float angle = seed.z*6.2831853;
+        vec2 drift = vec2(cos(angle),sin(angle))*(25.+100.*seed.y);
+        pos += u_unit*(drift*(1.-exp(-2.5*a))+vec2(80.*u_dir,42.-154.*a)*a);
+        float release = smoothstep(0.,.32,a);
+        tint = mix(tint,vec3(.95,.96,1.)*dot(tint,vec3(.30,.57,.13)),release);
+        light *= (1.-smoothstep(.05,1.,a))*(1.+.38*release*sin(angle+22.*a));
+        size = mix(size,min(size,5.),release)*(1.-.32*a);
+    }
+    gl_Position = vec4(2.*pos.x/u_view.x,2.*pos.y,0.,1.);
+    float px = size*u_view.y*u_unit;
+    light *= smoothstep(0.,.64,u_age)*smoothstep(0.,.88,u_duration-u_age);
+    gl_PointSize = clamp(px,1.75,34.);
+    v_light = tint*light*min(1.,pow(px/1.75,1.66));
+}`;
+
+const FS_SLEIGH = `#version 300 es
+precision highp float;
+in vec3 v_light;
+in float v_flare;
+out vec4 fragColor;
+void main() {
+    vec2 p = gl_PointCoord*2.-1.;
+    float r2 = dot(p,p);
+    float glow = exp(-r2*8.)+.065*exp(-r2*3.);
+    if (v_flare>.5) glow = exp(-r2*20.)+.22*exp(-r2*4.)
+       + .32*exp(-min(abs(p.x),abs(p.y))*32.-r2*3.);
+    fragColor = vec4(v_light*glow,1.);
 }`;
 
 /* ---------------- 泛光 ---------------- */
