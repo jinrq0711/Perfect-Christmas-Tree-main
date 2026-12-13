@@ -13,8 +13,12 @@
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.92em' font-size='88'>🎄</text></svg>">
 <style>/*__STYLE__*/</style>
 </head>
-<body>
+<body class="opening">
 <canvas id="gl"></canvas>
+<button id="skip" type="button">跳过开场 <span aria-hidden="true">›</span></button>
+<button id="snow-heart" type="button" hidden aria-label="点击雪花中心，点亮圣诞树">
+  <span aria-hidden="true">轻点雪花中心</span>
+</button>
 
 <div id="loading">
   <div class="load-star"></div>
@@ -75,7 +79,7 @@
       <dt>点一下天空</dt><dd>在那个位置放一朵烟花</dd>
       <dt>点树顶星星</dt><dd>正常亮度 ⇄ 暗场灯光</dd>
       <dt>🎁 / 🔔</dt><dd>礼物盒 / 铃铛，各自开关；默认不生成，首次开启才现建</dd>
-      <dt>↺</dt><dd>重播开场动画</dd>
+      <dt>↺</dt><dd>重播开场。雪花成形后轻点中心继续，或点右上角「跳过开场」直接看树。</dd>
       <dt>🌠</dt><dd>流星开关，<b>默认开</b>；约 5 秒一颗，最多 4 条同时划过上半天空</dd>
       <dt>💡</dt><dd>灯光亮度切换（也可按 <b>L</b>）</dd>
       <dt>☀ 画质 / 调节</dt><dd>右上角选 <b>低 / 中 / 高</b>（默认「中」，高点了才生成）；☀ 打开<b>曝光 / 辉光</b>滑杆</dd>

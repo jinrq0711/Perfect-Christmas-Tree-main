@@ -40,7 +40,7 @@ html, body {
 /* ---------- 提示 ---------- */
 #hint {
   position: fixed; left: calc(var(--pad-l, 0px) + var(--vw, 100vw) / 2); transform: translateX(-50%) translateY(8px);
-  bottom: calc(96px + env(safe-area-inset-bottom));
+  bottom: calc(var(--bar-height, 58px) + 30px + env(safe-area-inset-bottom));
   padding: 9px 16px; border-radius: 999px;
   background: rgba(8, 14, 26, .62); border: 1px solid var(--line);
   backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
@@ -92,6 +92,52 @@ html, body {
 body.ui-hidden #bar,
 body.ui-hidden #topright,
 body.ui-hidden #hint { opacity: 0; pointer-events: none; }
+
+/* 开场留给镜头，重播不改变用户的清屏设置。 */
+body.opening :is(#bar, #topright, #btn-clean, #hint, #tune) {
+  visibility: hidden; opacity: 0; pointer-events: none;
+}
+#skip {
+  display: none; position: fixed; z-index: 26;
+  top: calc(9px + env(safe-area-inset-top));
+  right: calc(var(--pad-r, 0px) + 10px + env(safe-area-inset-right));
+  min-height: 44px; padding: 0 12px;
+  color: rgba(216,232,255,.62); font: inherit; font-size: 12px; letter-spacing: .12em;
+  cursor: pointer; border: 0; background: transparent; text-shadow: 0 1px 5px #05070d;
+}
+#skip span { font-size: 18px; vertical-align: -1px; }
+#skip:hover, #skip:focus-visible { color: white; }
+body.opening #skip { display: block; }
+/* 镜头在等待时对准冰晶中心。提示文字不扩大点击区域。 */
+#snow-heart {
+  position: fixed; z-index: 25; top: 50%; left: 50%;
+  transform: translate(-50%, -50%);
+  width: clamp(48px, 9vmin, 76px); height: clamp(48px, 9vmin, 76px);
+  border: 0; padding: 0; border-radius: 50%; cursor: pointer;
+  background: radial-gradient(circle, #fffce8 0%, #ffe7ad99 12%, #ffc25c33 34%, transparent 70%);
+  color: #ffe7bb; font: inherit;
+}
+#snow-heart::before {
+  content: ""; position: absolute; inset: 7%; border-radius: 50%; pointer-events: none;
+  border: 1px solid #ffe5ac; box-shadow: 0 0 12px #ffcf754d;
+  animation: heartbeat 1.9s ease-out infinite;
+}
+#snow-heart span {
+  position: absolute; top: calc(50% + min(50vmin, 45vh)); left: 50%;
+  transform: translate(-50%, -50%); white-space: nowrap; pointer-events: none;
+  font-size: clamp(12px, 1.7vmin, 15px); letter-spacing: .24em; padding-left: .24em;
+  text-shadow: 0 0 12px #ffcb7580, 0 1px 4px #05070d;
+  animation: invite .65s ease-out;
+}
+#snow-heart:focus-visible { outline: 1px solid #ffe7bb; }
+@keyframes heartbeat {
+  from { transform: scale(.38); opacity: .85; }
+  to { transform: scale(1.12); opacity: 0; }
+}
+@keyframes invite { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  #snow-heart::before, #snow-heart span { animation: none; }
+}
 
 /* ---------- 帮助 ---------- */
 #help {
@@ -218,6 +264,7 @@ body.ui-hidden #hint { opacity: 0; pointer-events: none; }
 }
 
 @media (max-width: 430px) {
+  #hint { font-size: min(3.5vw, 12.5px); padding: 9px 10px; }
   #bar { gap: 5px; padding: 6px 7px; }
   #bar .grp { gap: 4px; }
   #quality button { width: 31px; height: 26px; font-size: 12px; }
@@ -239,5 +286,5 @@ body.ui-hidden #hint { opacity: 0; pointer-events: none; }
   #bar { bottom: calc(8px + env(safe-area-inset-bottom)); padding: 4px 6px; gap: 5px; }
   #bar .grp { gap: 4px; }
   #bar button { width: 34px; height: 34px; font-size: 15px; }
-  #hint { bottom: calc(56px + env(safe-area-inset-bottom)); }
+  #hint { bottom: calc(var(--bar-height, 44px) + 16px + env(safe-area-inset-bottom)); }
 }

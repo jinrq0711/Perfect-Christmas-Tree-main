@@ -17,6 +17,7 @@ precision highp float;
 uniform float u_time;
 uniform float u_aspect;
 uniform float u_mobile;
+uniform float u_intro;
 uniform float u_fade;
 uniform float u_pitch;
 in vec2 v_uv;
@@ -49,7 +50,16 @@ void main(){
 
   float grain=hash(gl_FragCoord.xy+fract(u_time)*.001)-.5;
   c = max(c+grain*.013, 0.0);
-  fragColor=vec4(pow(c,vec3(2.0))*u_fade, 1.0);
+  vec3 sky = c*c*u_fade;
+  if (u_intro < .47) {
+    vec2 q = (uv-.5)*vec2(aspect,1.) / min(1.,aspect);
+    float r = length(q);
+    float flash = exp(-pow(abs(u_intro-.211)*53.,2.));
+    float haze = exp(-r*r*6.) * (1.-smoothstep(.22,.47,u_intro));
+    sky += haze * (vec3(.016,.065,.135) + vec3(.025,.04,.06)*sin(q.x*6.+u_intro*13.));
+    sky += vec3(1.,.78,.53) * flash * (1.6*exp(-18.*r) + .4*exp(-abs(q.y)*125.-r*3.));
+  }
+  fragColor=vec4(sky, 1.0);
 }`;
 
 /* ---------------- 极光全景贴图 ---------------- */
@@ -180,6 +190,156 @@ void main() {
     fragColor = vec4(c * (1.0 - m) * u_fade, 1.0);
 }`;
 
+/* 归一化时间轴：冰晶展开、解冻、沿七圈灯带上升、树顶回光。
+   星尖、尾迹与灯带共用同一条曲线，重播时也跟随树的实时转角。 */
+const INTRO_PATH = `
+float leadAt(float t) { return clamp((t-.32)/.52, 0., 1.); }
+vec3 starAt(float t) {
+    float g = leadAt(t);
+    float run = clamp((t-.21)/.11, 0., 1.);
+    float a = g*43.982297 + .90 - u_time*.065 - 4.65*(1.-run*run);
+    float lev = .015 + .965*g;
+    float r = (4.90*pow(1.-lev,.86)+.06) * smoothstep(0.,1.,run);
+    vec3 tip = vec3(r*cos(a), r*sin(a), .55+8.95*lev);
+    return mix(tip, vec3(0.,0.,9.93), smoothstep(.838,.868,t));
+}
+`;
+
+/* ---------------- 六瓣冰晶 / 星尘尾迹 / 树顶余晖 ---------------- */
+const VS_FROST = `#version 300 es
+precision highp float;
+uniform mat4 u_mvp;
+uniform float u_intro, u_time, u_pixel_scale;
+uniform vec3 u_right;
+out vec3 v_light;
+out float v_rays;
+${INTRO_PATH}
+
+float rand(float x) {
+    vec3 p = fract(vec3(x)*vec3(.1031,.1030,.0973));
+    p += dot(p,p.yzx+33.33);
+    return fract((p.x+p.y)*p.z);
+}
+vec2 axis(float a) { return vec2(cos(a),sin(a)); }
+
+// 只描述一根冰枝的半边。主脊、空心菱面、枝杈和细针沿六个方向镜像生长。
+vec2 facet(int i, float f) {
+    if (i==0) return vec2(.075+.925*f, .006);
+    if (i==1) return mix(vec2(.07,0.),vec2(.25,.109),f);
+    if (i==2) return mix(vec2(.25,.109),vec2(.42,0.),f);
+    if (i==3) return mix(vec2(.18,0.),vec2(.34,.1963),f);
+    if (i==4) return mix(vec2(.42,0.),vec2(.52,.3002),f);
+    if (i==5) return mix(vec2(.49,.211),vec2(.604,.235),f);
+    if (i==6) return mix(vec2(.54,0.),vec2(.752,.213),f);
+    if (i==7) return mix(vec2(.618,0.),vec2(.78,.162),f);
+    if (i==8) return mix(vec2(.737,0.),vec2(.92,.105),f);
+    if (i==9) return mix(vec2(.805,0.),vec2(.907,.065),f);
+    if (i==10) return mix(vec2(.67,.13),vec2(.684,.215),f);
+    if (i==11) return mix(vec2(.39,0.),vec2(.51,.069),f);
+    if (i==12) return mix(vec2(.46,.12),vec2(.58,.14),f);
+    if (i==13) return mix(vec2(.32,0.),vec2(.427,.068),f);
+    if (i==14) return mix(vec2(.85,0.),vec2(.932,.039),f);
+    return mix(vec2(.932,.039),vec2(1.,0.),f);
+}
+
+void main() {
+    float t = u_intro;
+    int id = gl_VertexID;
+    if (t >= .48 && t < .86) id *= 5;
+    float x = rand(float(id)+5.), y = rand(float(id)+37.), z = rand(float(id)+113.);
+    vec3 ice = vec3(.32,.72,1.25), gold = vec3(1.4,.83,.34);
+    vec3 light = mix(ice, gold, smoothstep(.83,.94,y));
+    float size = .045+.095*x*x;
+    float power = .22+.78*z;
+    v_rays = 0.;
+    vec3 p;
+    if (id >= 15360) {
+        // 前后景雪尘，近处缓慢失焦，冰晶破开时受气流推远。
+        float a = x*6.283185 + t*(.5+z);
+        float r = .38+9.*y + smoothstep(.20,.38,t)*(2.+4.*z);
+        p = vec3(axis(a)*r, (z-.5)*12. - t*2.);
+        size = .036+.105*z*z;
+        power *= (.4+.6*pow(abs(sin(t*21.+x*87.)),4.))*(1.-smoothstep(.28,.48,t));
+        if (z>.947) { size *= 5.; power *= .15; }
+    } else if (t < .42 || t >= .86) {
+        int seg = (id/80)%16;
+        float f = float(id%80)/80.;
+        vec2 q = facet(seg, f);
+        q.y *= (id/1280)%2==0 ? 1. : -1.;
+        float r = length(q);
+        float a = float(id/2560)*1.04719755 + atan(q.y,q.x);
+        float spread = .006+.047*pow(z,5.);
+        vec2 jitter = axis(6.283185*x)*spread*y;
+        if (t < .42) {
+            float age = t-.093*r-.018*z;
+            float free = 1.-smoothstep(-.029,.04,age);
+            float crack = smoothstep(.19,.211,t);
+            float melt = smoothstep(.202+.025*r,.325+.081*y,t);
+            float wave = exp(-abs(age-.025)*100.);
+            float scale = 3.65 + .35*smoothstep(0.,.15,t) - .46*crack;
+            a += 2.3*t + .14 + free*(.4+1.1*x) + melt*(4.3-2.4*r);
+            float radius = r*scale + free*(.3+3.*x) + melt*(1.5+3.*z);
+            p.xy = axis(a)*radius + (scale+12.*melt)*jitter;
+            p.z = .685 + (z-.5)*(.11+3.*free) + melt*(y*3.-1.);
+            light = mix(light,vec3(1.2,.89,.52),crack*(1.-melt)*.68);
+            power *= (.90+wave*1.8+crack*.32) * (1.-.85*free) * (1.-smoothstep(.20,1.,melt));
+            size *= 1.24;
+            if (seg==0) { size *= 1.45; power *= 1.7; }
+            if (id%1280==79 && (id/1280)%2==0) {
+                size = .81; v_rays = 1.; power = 3.*(1.-free)*(1.-melt);
+            }
+        } else {
+            // 树顶放出与开场同形的六束冰花，碎光随后在重力下飘落。
+            float age = (t-.86)/.14;
+            float lift = 1.-exp(-4.*age);
+            float radius = lift*r*3.6;
+            a += .02 + age*.22;
+            vec2 plume = axis(a)*radius + (1.+age*age*21.)*jitter;
+            p = u_right*plume.x + vec3(0.,0.,9.93+plume.y-age*age*3.);
+            light = mix(gold,ice,smoothstep(.24,.74,r));
+            power *= smoothstep(0.,.18,age)*(1.-smoothstep(.19,.99,age+.22*x))*.96;
+            size *= 1.34;
+        }
+    } else {
+        p = vec3(0.);
+        power = 0.;
+    }
+    if (id%5==0 && id<15360 && t > .23 && t < .93) {
+        // 脱落的晶屑追随星尖，越靠近尾端越松散。
+        float delay = .074*x*x;
+        float trail = smoothstep(.23,.31,t)*(1.-smoothstep(.86,.93,t));
+        vec3 wake = starAt(max(.21,t-delay));
+        float width = .025 + x*x*(.18+.58*z);
+        wake += width*vec3(axis(y*6.283185)*z, sin(y*19.+x*6.));
+        wake.z -= .36*x*x;
+        p = mix(p,wake,trail);
+        power = mix(power, (.15+1.2*y*y)*(.34+x)*(1.-smoothstep(.83,.89,t)),trail);
+        size = mix(size,.085+.15*z*z,trail);
+        v_rays = 0.;
+    }
+    vec4 clip = u_mvp*vec4(p,1.);
+    gl_Position = clip;
+    float px = size*u_pixel_scale/max(.1,clip.w);
+    gl_PointSize = clamp(px,1.55,72.);
+    v_light = light * power * min(1.,.22+.78*px/1.55);
+}`;
+
+const FS_FROST = `#version 300 es
+precision highp float;
+in vec3 v_light;
+in float v_rays;
+out vec4 fragColor;
+void main() {
+    vec2 q = gl_PointCoord*2.-1.;
+    float r2 = dot(q,q);
+    float glow = exp(-r2*14.)+.062*exp(-r2*3.);
+    if (v_rays>.5) {
+        glow = exp(-r2*70.)+.11*exp(-r2*4.)
+             + .6*exp(-min(abs(q.x),abs(q.y))*58.-r2*3.5);
+    }
+    fragColor = vec4(v_light*glow,1.);
+}`;
+
 /* ---------------- 主粒子 ---------------- */
 const VS_PARTICLE = `#version 300 es
 precision highp float;
@@ -201,6 +361,7 @@ out vec3 v_color;
 out float v_phase;
 out float v_speed;
 flat out int v_kind;
+${INTRO_PATH}
 
 void main() {
     int kind = int(a_kind + 0.5);
@@ -246,11 +407,12 @@ void main() {
         float h2 = fract(sin(a_phase * 269.5 + a_kind * 183.3) * 28001.8384);
         float hn = clamp(p.z / 9.30, 0.0, 1.0);
         if (kind == 15) {
-            float ga = clamp((u_intro - 0.05) / 0.55, 0.0, 1.0);
+            float ga = clamp((u_intro - 0.24) / 0.43, 0.0, 1.0);
             intro_gain = ga * ga * (3.0 - 2.0 * ga);
             intro_size = mix(0.55, 1.0, ga);
         } else if (kind == 16) {
-            float gt = clamp((u_intro - 0.70) / 0.28, 0.0, 1.0);
+            float pen = clamp((a_pos.x+.885)/.53,0.,1.);
+            float gt = smoothstep(.825,.887,u_intro-.112*pen);
             intro_gain = gt * gt * (3.0 - 2.0 * gt);
             intro_size = mix(0.45, 1.0, gt);
         } else if (kind == 17) {
@@ -258,40 +420,67 @@ void main() {
             intro_gain = gt * gt * (3.0 - 2.0 * gt);
             intro_size = mix(0.45, 1.0, gt);
         } else if (kind == 18) {
-            float front = u_intro * 1.14 + 0.34;
-            float gb = clamp((front - hn - 0.52) / 0.55, 0.0, 1.0);
+            float gb = smoothstep(.70,.98,u_intro);
             intro_gain = gb * gb * (3.0 - 2.0 * gb);
             intro_size = mix(0.55, 1.0, gb);
         } else if (kind == 4 || kind == 5 || kind == 12 || kind == 14) {
-            float ts = clamp((u_intro - (0.20 + 0.40 * h)) / 0.40, 0.0, 1.0);
+            float ts = clamp((u_intro - (0.23 + 0.36 * h)) / 0.40, 0.0, 1.0);
             intro_gain = ts * ts * (3.0 - 2.0 * ts);
             intro_size = mix(0.45, 1.0, ts);
         } else if (kind == 0 || kind == 13) {
-            float g = clamp((u_intro - 0.14) / 0.86, 0.0, 1.0);
-            intro_gain = g * g;
+            float g = clamp((u_intro - 0.22) / 0.78, 0.0, 1.0);
+            float ripple = (u_intro-.21)*90.-length(p.xy);
+            intro_gain = g*g + .95*exp(-abs(ripple)*.95)*smoothstep(.21,.26,u_intro);
             intro_size = mix(0.40, 1.0, g);
         } else if (kind == 2) {
-            float rev = u_intro * 1.18;
-            float on = smoothstep(0.0, 0.035, rev - a_phase);
-            intro_gain = on;
-            intro_size = mix(0.45, 1.0, on);
+            // 灯带紧随星尖，亮度沿尾迹衰减。
+            float lead = leadAt(u_intro);
+            float age = lead - a_phase;
+            float on = smoothstep(-.002, .018, age);
+            float head = (1.0 - smoothstep(.0, .105, age)) * (1.0 - smoothstep(.82,.89,u_intro));
+            on = mix(on, 1.0, smoothstep(.86,.89,u_intro));
+            intro_gain = on * (1.0 + 1.4 * head);
+            intro_size = mix(.45, 1.0, on) + .38 * head;
         } else {
-            float front = u_intro * 1.14 + 0.34 + (h - 0.5) * 0.045 + (h2 - 0.5) * 0.16;
-            float t = clamp((front - hn) / 0.46, 0.0, 1.0);
-            float s = t * t * (3.0 - 2.0 * t);
-            float ang0 = atan(p.y, p.x) + (h - 0.5) * 0.9;
-            float rad0 = 1.2 + 2.6 * h2;
-            vec3 birth = vec3(cos(ang0) * rad0, sin(ang0) * rad0, 0.06 + 0.5 * h);
-            vec3 pos = mix(birth, p, s);
-            float swirl = (1.0 - s) * (0.55 + 1.2 * h);
-            float cs = cos(swirl);
-            float sn = sin(swirl);
-            pos.xy = vec2(cs * pos.x - sn * pos.y, sn * pos.x + cs * pos.y);
-            pos.z += sin(3.14159265 * s) * 0.45 * (1.0 - hn);
-            p = pos;
-            intro_gain = 0.16 + 0.84 * s;
-            intro_size = mix(0.35, 1.0, s);
+            // 冰枝散成六股光流，再沿弧线回到各层树枝。
+            float t = u_intro;
+            float r = sqrt(h2);
+            float arm = floor(6.0 * h);
+            float spread = fract(6.0 * h) - .5;
+            float open = smoothstep(.205, .34, t - .024*r);
+            float lift = smoothstep(.26, .51, t);
+            float start = .266 + .409*hn + .048*h2 + .035*spread;
+            float land = smoothstep(start, start + .151, t);
+            float arc = sin(3.141593 * land);
+            float radius = (.19 + 4.64*r) * (.72 + .28*open);
+            float theta = 1.047198*arm + .14 + 2.3*t + open*(4.3-2.4*r)
+                        + max(0.,t-.34)*12. + spread*(.26 + .8*hk*hk) + 2.2*land;
+            float z = .70 + .55*spread + .24*sin(theta*2.0 + r*4.0)*r;
+            z += lift*(.38 + 1.8*(1.0-r));
+            vec3 cloud = vec3(radius*cos(theta), radius*sin(theta), z);
+            float swing = 2.8*(1.0-land);
+            vec2 branch = mat2(cos(swing),sin(swing),-sin(swing),cos(swing))*p.xy;
+            p = mix(cloud, vec3(branch,p.z), land);
+            p.z += arc*(.52 + .92*h);
+            float spark = smoothstep(.91, 1.0, hk);
+            float dust = (.20 + .68*spark) * smoothstep(.206,.29,t)
+                       * (1.+2.2*(1.-smoothstep(.33,.46,t)));
+            intro_gain = mix(dust, 1.0, land) + arc*(.16 + .48*spark);
+            intro_size = mix(.53 + .26*spark, 1.0, land);
+            if (kind == 6) intro_gain *= smoothstep(.45,1.0,land);
         }
+        // 星尖点亮后，一道光沿树冠向下传递。
+        if (kind == 1 || kind == 2 || kind == 3 || kind == 7 || kind == 8 || kind == 10 || kind == 11) {
+            float wave = 1.0 - smoothstep(.015,.145,abs(hn - (1.16 - 9.5*(u_intro-.86))));
+            intro_gain *= 1.0 + 1.15*wave;
+            intro_size *= 1.0 + .18*wave;
+        }
+    }
+    if (intro_gain <= .0001) {
+        gl_Position = vec4(2.,2.,2.,1.);
+        gl_PointSize = 1.;
+        v_color = vec3(0.);
+        return;
     }
     if (kind == 16) {
         gl_Position = vec4(p.x * u_text_scale.x + u_text_offset.x,
@@ -392,7 +581,7 @@ void main() {
         glow += vec3(0.85, 1.25, 1.35) * .12 * exp(-dot(q,q) * 3.0) * (1.0 - coverage);
         glow *= 1.0 - smoothstep(1.30, 1.60, length(q));
         float pulse = 0.96 + 0.04 * sin(u_time * 1.7);
-        float gain = smoothstep(0.0, 0.45, u_intro) * (1.0 + 1.6 * u_flash);
+        float gain = smoothstep(0.0, 0.095, u_intro) * (1.0 + 1.6 * u_flash);
         fragColor = vec4((body + glow) * pulse * gain, 1.0);
         return;
     }
@@ -473,7 +662,7 @@ void main() {
     else if (v_kind == 18) gain = .06 * u_bells;
     vec3 emission = v_color * glow;
     if (v_kind == 11) {
-        emission += vec3(1.0,.94,.95)*.50*exp(-rr*40.0);
+        emission += vec3(1.0,.94,.95)*.50*exp(-rr*40.0)*smoothstep(.30,.68,u_intro);
     }
     float normalization = v_kind == 6 ? 1.0 : u_density_normalizer;
     fragColor = vec4(emission*pulse*gain*normalization, 1.0);
@@ -485,21 +674,16 @@ precision highp float;
 uniform mat4 u_mvp;
 uniform vec2 u_viewport;
 uniform float u_intro;
+uniform float u_time;
 uniform float u_pixel_scale;
-uniform vec3 u_center;
 uniform float u_size;
 in vec2 a_corner;
 out vec2 v_uv;
+${INTRO_PATH}
 void main() {
-    vec3 p = u_center;
-    float intro_size = 1.0;
-    if (u_intro < 1.0) {
-        float g = clamp(u_intro * 1.18, 0.0, 1.0);
-        float a = g * 7.0 * 6.2831853 + 0.90;
-        float rr = 4.75 * pow(1.0 - g, 0.98);
-        p = vec3(cos(a) * rr, sin(a) * rr, 0.55 + 9.38 * g);
-        intro_size = mix(0.35, 1.0, smoothstep(0.60, 0.98, g));
-    }
+    vec3 p = starAt(u_intro);
+    float intro_size = .37 + .63*smoothstep(.80,.88,u_intro)
+                     + .33*exp(-abs(u_intro-.21)*55.);
     vec4 clip = u_mvp * vec4(p, 1.0);
     float sz = min(u_size * 1.6 * u_pixel_scale / max(clip.w, 0.1) * intro_size, 153.6);
     clip.xy += a_corner * sz / u_viewport * clip.w;
@@ -558,8 +742,10 @@ vec3 emission(vec2 q) {
 void main() {
     vec2 q = v_uv * 1.6;
     float pulse = 0.96 + 0.04 * sin(u_time * 1.7);
-    float gain = smoothstep(0.0, 0.45, u_intro) * (1.0 + 1.6 * u_flash);
-    fragColor = vec4(emission(q) * pulse * gain, 1.0);
+    float gain = smoothstep(0.,.044,u_intro) * (1.0 + 1.6 * u_flash);
+    vec3 core = vec3(4.,2.7,1.35)*(exp(-dot(q,q)*9.)+.22*exp(-dot(q,q)*1.8));
+    vec3 light = mix(core,emission(q),smoothstep(.19,.26,u_intro));
+    fragColor = vec4(light * pulse * gain, 1.0);
 }`;
 
 /* ---------------- 丝带 ---------------- */
