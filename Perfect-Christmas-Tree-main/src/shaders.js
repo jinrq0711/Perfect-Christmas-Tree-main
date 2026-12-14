@@ -1160,6 +1160,97 @@ void main() {
 }`;
 
 /* ---------------- 烟花 ---------------- */
+/* 双色烟花：每束由两颗焰心、连续光丝和散落的余烬组成。 */
+const DUET_STRIDE = 168;
+const VS_DUET = `#version 300 es
+precision highp float;
+uniform mat4 u_mvp;
+uniform float u_pixel;
+uniform vec3 u_center, u_outer, u_inner;
+uniform vec4 u_burst; // 时间、随机种子、半径、下坠幅度
+out vec3 v_color;
+
+vec3 random3(float n) {
+    vec3 p = fract(n*vec3(.1031,.1030,.0973));
+    p += dot(p,p.yxz+33.33);
+    return fract((p.xxy+p.yxx)*p.zyx);
+}
+void main() {
+    const int stride = ${DUET_STRIDE};
+    int ray = gl_VertexID / stride;
+    int i = gl_VertexID % stride;
+    float t = u_burst.x;
+    float seed = float(ray)+u_burst.y;
+    vec3 r = random3(seed), k = random3(seed+374.5), h = random3(seed+929.7);
+    vec3 dust = random3(float(gl_VertexID)+u_burst.y);
+    bool inner = ray%5==0;
+    vec3 color = inner || k.z<.14 ? u_inner : u_outer;
+    float reach = inner ? .28+.28*r.z : .8+.2*r.z;
+
+    // 均匀分布在球面上，内层短、外层长。按空气阻力减速，重力沿世界坐标向下。
+    float z = r.x*2.-1., theta = 6.2831853*r.y;
+    vec3 dir = vec3(sqrt(max(0.,1.-z*z))*vec2(cos(theta),sin(theta)),z);
+    float head = (1.-exp(-1.65*t))*1.24;
+    float lengthRatio = .67+.26*h.x;
+    float u = head;
+    float gain = .25+1.2*k.x*k.x;
+    float size = .032+.024*k.y;
+    float end = 1.55+.98*h.y;
+    float fade = 1.-smoothstep(.97,end,t);
+    float phase = 6.2831853*h.z;
+    vec3 scatter = vec3(0.);
+    if (i<2) {
+        // 明亮的彩色焰头，最里侧一点银白。
+        gain *= (i==0 ? 2.8 : 1.25)*(1.-smoothstep(.78,end-.23,t));
+        size *= i==0 ? 2. : 1.15;
+        if (i==1) color = vec3(1.18,1.25,1.4);
+    } else if (i<114) {
+        float f = (float(i)-1.5)/112.;
+        u *= 1.-lengthRatio*f;
+        float flare = smoothstep(.88,1.,dust.x);
+        float pulse = .75+.25*sin(u*19.+phase-4.*t);
+        gain *= (.22+.96*(1.-f))*(1.-f)*pulse*(1.+2.5*flare);
+        gain *= 1.-.87*smoothstep(.72+.23*h.z,.76+.23*h.z,u);
+        gain *= 1.-smoothstep(1.1,1.93,t);
+        size *= .93+.60*flare;
+    } else {
+        // 星尘落后于主光丝，先散开，再各自熄灭。
+        u *= .07+.94*dust.x;
+        vec3 jitter = random3(seed*3.+float(i));
+        scatter = (jitter-.5)*(.043+.055*max(0.,t-1.))*head;
+        scatter.z -= dust.y*.13*max(0.,t-.85);
+        if (dust.z<.32) color = vec3(1.45,1.05,.58);
+        gain *= (.31+2.3*dust.y)*(.6+.4*sin(t*12.+dust.z*60.));
+        size *= .55+.94*dust.z;
+    }
+    vec3 p = dir*(reach*u)+scatter;
+    p.x += .017*(h.y-.5)*u*sin(phase+u*(4.+8.*k.z));
+    p.z -= u_burst.w*(.65+.70*h.x)*(u*u+.82*max(0.,t-1.)*t);
+    // 刚炸开的瞬间缩小光点，避免密集叠加成为白团。
+    size *= .4+.6*smoothstep(0.,.75,head);
+    gain *= fade*(.16+1.34*smoothstep(.12,1.,head));
+    if (ray==0 && i<2) {
+        p = vec3(0.,0.,-.08*t*t);
+        size = i==0 ? .56 : .16;
+        color = i==0 ? u_inner : vec3(1.5,1.25,.95);
+        gain = (i==0 ? 1.05 : 4.5)*exp(-1.35*t)*(1.-smoothstep(.95,1.65,t));
+    }
+    gl_Position = u_mvp * vec4(u_center+u_burst.z*p,1.);
+    float px = size*u_pixel/max(gl_Position.w,.1);
+    gl_PointSize = clamp(px,1.7,96.);
+    v_color = color*gain*min(1.,px*px/2.89);
+}`;
+
+const FS_DUET = `#version 300 es
+precision highp float;
+in vec3 v_color;
+out vec4 fragColor;
+void main() {
+    vec2 p = gl_PointCoord*2.-1.;
+    float r = dot(p,p);
+    fragColor = vec4(v_color*(.95*exp(-6.2*r)+.05*exp(-2.7*r)),1.);
+}`;
+
 const VS_FIREWORK = `#version 300 es
 precision highp float;
 uniform mat4 u_mvp;

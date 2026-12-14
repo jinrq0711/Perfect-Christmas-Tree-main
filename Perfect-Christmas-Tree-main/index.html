@@ -2663,6 +2663,97 @@ void main() {
 }`;
 
 /* ---------------- 烟花 ---------------- */
+/* 双色烟花：每束由两颗焰心、连续光丝和散落的余烬组成。 */
+const DUET_STRIDE = 168;
+const VS_DUET = `#version 300 es
+precision highp float;
+uniform mat4 u_mvp;
+uniform float u_pixel;
+uniform vec3 u_center, u_outer, u_inner;
+uniform vec4 u_burst; // 时间、随机种子、半径、下坠幅度
+out vec3 v_color;
+
+vec3 random3(float n) {
+    vec3 p = fract(n*vec3(.1031,.1030,.0973));
+    p += dot(p,p.yxz+33.33);
+    return fract((p.xxy+p.yxx)*p.zyx);
+}
+void main() {
+    const int stride = ${DUET_STRIDE};
+    int ray = gl_VertexID / stride;
+    int i = gl_VertexID % stride;
+    float t = u_burst.x;
+    float seed = float(ray)+u_burst.y;
+    vec3 r = random3(seed), k = random3(seed+374.5), h = random3(seed+929.7);
+    vec3 dust = random3(float(gl_VertexID)+u_burst.y);
+    bool inner = ray%5==0;
+    vec3 color = inner || k.z<.14 ? u_inner : u_outer;
+    float reach = inner ? .28+.28*r.z : .8+.2*r.z;
+
+    // 均匀分布在球面上，内层短、外层长。按空气阻力减速，重力沿世界坐标向下。
+    float z = r.x*2.-1., theta = 6.2831853*r.y;
+    vec3 dir = vec3(sqrt(max(0.,1.-z*z))*vec2(cos(theta),sin(theta)),z);
+    float head = (1.-exp(-1.65*t))*1.24;
+    float lengthRatio = .67+.26*h.x;
+    float u = head;
+    float gain = .25+1.2*k.x*k.x;
+    float size = .032+.024*k.y;
+    float end = 1.55+.98*h.y;
+    float fade = 1.-smoothstep(.97,end,t);
+    float phase = 6.2831853*h.z;
+    vec3 scatter = vec3(0.);
+    if (i<2) {
+        // 明亮的彩色焰头，最里侧一点银白。
+        gain *= (i==0 ? 2.8 : 1.25)*(1.-smoothstep(.78,end-.23,t));
+        size *= i==0 ? 2. : 1.15;
+        if (i==1) color = vec3(1.18,1.25,1.4);
+    } else if (i<114) {
+        float f = (float(i)-1.5)/112.;
+        u *= 1.-lengthRatio*f;
+        float flare = smoothstep(.88,1.,dust.x);
+        float pulse = .75+.25*sin(u*19.+phase-4.*t);
+        gain *= (.22+.96*(1.-f))*(1.-f)*pulse*(1.+2.5*flare);
+        gain *= 1.-.87*smoothstep(.72+.23*h.z,.76+.23*h.z,u);
+        gain *= 1.-smoothstep(1.1,1.93,t);
+        size *= .93+.60*flare;
+    } else {
+        // 星尘落后于主光丝，先散开，再各自熄灭。
+        u *= .07+.94*dust.x;
+        vec3 jitter = random3(seed*3.+float(i));
+        scatter = (jitter-.5)*(.043+.055*max(0.,t-1.))*head;
+        scatter.z -= dust.y*.13*max(0.,t-.85);
+        if (dust.z<.32) color = vec3(1.45,1.05,.58);
+        gain *= (.31+2.3*dust.y)*(.6+.4*sin(t*12.+dust.z*60.));
+        size *= .55+.94*dust.z;
+    }
+    vec3 p = dir*(reach*u)+scatter;
+    p.x += .017*(h.y-.5)*u*sin(phase+u*(4.+8.*k.z));
+    p.z -= u_burst.w*(.65+.70*h.x)*(u*u+.82*max(0.,t-1.)*t);
+    // 刚炸开的瞬间缩小光点，避免密集叠加成为白团。
+    size *= .4+.6*smoothstep(0.,.75,head);
+    gain *= fade*(.16+1.34*smoothstep(.12,1.,head));
+    if (ray==0 && i<2) {
+        p = vec3(0.,0.,-.08*t*t);
+        size = i==0 ? .56 : .16;
+        color = i==0 ? u_inner : vec3(1.5,1.25,.95);
+        gain = (i==0 ? 1.05 : 4.5)*exp(-1.35*t)*(1.-smoothstep(.95,1.65,t));
+    }
+    gl_Position = u_mvp * vec4(u_center+u_burst.z*p,1.);
+    float px = size*u_pixel/max(gl_Position.w,.1);
+    gl_PointSize = clamp(px,1.7,96.);
+    v_color = color*gain*min(1.,px*px/2.89);
+}`;
+
+const FS_DUET = `#version 300 es
+precision highp float;
+in vec3 v_color;
+out vec4 fragColor;
+void main() {
+    vec2 p = gl_PointCoord*2.-1.;
+    float r = dot(p,p);
+    fragColor = vec4(v_color*(.95*exp(-6.2*r)+.05*exp(-2.7*r)),1.);
+}`;
+
 const VS_FIREWORK = `#version 300 es
 precision highp float;
 uniform mat4 u_mvp;
@@ -2923,6 +3014,7 @@ void main() {
     P.blur = program(VS_QUAD, FS_BLUR);
     P.comp = program(VS_QUAD, FS_COMPOSITE);
     P.fw = program(VS_FIREWORK, FS_FIREWORK);
+    P.duet = program(VS_DUET, FS_DUET);
 
     quadVAO = gl.createVertexArray();
     gl.bindVertexArray(quadVAO);
@@ -3061,6 +3153,14 @@ void main() {
 
   /* ================= 烟花（CPU 模拟，移植自原版） ================= */
   const FW_MAX = 30000;
+  // 只有点天空和 F 键单发抽取彩蛋，齐射固定为普通烟花。
+  const DUET_CHANCE = .25;
+  const DUET_PALETTES = [
+    [[1.45, 1.05, .58], [1.54, .24, .43]], // 香槟金、玫瑰红
+    [[.30, .88, 1.70], [.91, .48, 1.74]],  // 冰蓝、薰衣草紫
+    [[.91, .48, 1.74], [1.45, 1.05, .58]], // 浅紫、香槟金
+    [[1.54, .24, .43], [1.45, .72, .24]]   // 绯红、暖金
+  ];
   class Fireworks {
     constructor(rng) {
       this.rng = rng;
@@ -3074,6 +3174,7 @@ void main() {
       this.head = 0;
       this.max = FW_MAX;
       this.rockets = [];
+      this.duets = [];
       this.out = new Float32Array(FW_MAX * 7);
       this.lastHue = null;
       this._idx = new Int32Array(FW_MAX);
@@ -3095,7 +3196,7 @@ void main() {
       h *= 60; if (h < 0) h += 360;
       return [h, M === 0 ? 0 : (M - m) / M];
     }
-    launch(center, style, palettes) {
+    launch(center, style, palettes, allowDuet = true) {
       const rng = this.rng;
       const target = [center[0], center[1], center[2]];
       const rise = 5.5 + 2.5 * rng.r();
@@ -3122,8 +3223,10 @@ void main() {
         }
       }
       this.lastHue = this.hue(palettes[idx][0])[0];
-      const color = palettes[idx][0];
-      this.rockets.push({ pos: start, vel: [0, 0, vz], timer: tFlight, target, color, style });
+      const duet = allowDuet && Math.random() < DUET_CHANCE
+        ? DUET_PALETTES[Math.floor(Math.random() * DUET_PALETTES.length)] : null;
+      const color = duet ? duet[0] : palettes[idx][0];
+      this.rockets.push({ pos: start, vel: [0, 0, vz], timer: tFlight, target, color, style, duet });
     }
     burst(c, color, style) {
       const rng = this.rng;
@@ -3161,6 +3264,11 @@ void main() {
     }
     update(dt) {
       const rng = this.rng;
+      for (let i = this.duets.length - 1; i >= 0; i--) {
+        const d = this.duets[i];
+        d.age += dt;
+        if (d.age >= 2.6) this.duets.splice(i, 1);
+      }
       const still = [];
       for (const rk of this.rockets) {
         rk.timer -= dt;
@@ -3187,8 +3295,14 @@ void main() {
           this.size[i] = rng.u(0.035, 0.060);
           this.grav[i] = 0.0;
         }
-        if (rk.timer <= 0) this.burst(rk.target, rk.color, rk.style);
-        else still.push(rk);
+        if (rk.timer > 0) still.push(rk);
+        else if (rk.duet) {
+          this.duets.push({
+            center: rk.target, colors: rk.duet, age: -rk.timer,
+            seed: Math.random()*1000, radius: 2.15 + .45*Math.random(),
+            drop: [.245, .16, .09][rk.style % 3]
+          });
+        } else this.burst(rk.target, rk.color, rk.style);
       }
       this.rockets = still;
 
@@ -3690,6 +3804,22 @@ void main() {
       gl.drawArrays(gl.POINTS, 0, nfw);
     }
 
+    // 彩蛋独立绘制，不占用普通烟花的粒子池。
+    if (fw.duets.length) {
+      gl.useProgram(P.duet);
+      gl.bindVertexArray(null);
+      uM4(P.duet, 'u_mvp', mvp);
+      u1f(P.duet, 'u_pixel', pixelScale);
+      const rays = isMobile || S.quality === 'low' ? 165 : 245;
+      for (const d of fw.duets) {
+        u3f(P.duet, 'u_center', ...d.center);
+        u3f(P.duet, 'u_outer', ...d.colors[0]);
+        u3f(P.duet, 'u_inner', ...d.colors[1]);
+        u4f(P.duet, 'u_burst', d.age, d.seed, d.radius, d.drop);
+        gl.drawArrays(gl.POINTS, 0, rays * DUET_STRIDE);
+      }
+    }
+
     // 流星 + 星尘拖尾（世界坐标，旋转视角会跟着转）
     if (M_SPARK.count > 0) {
       gl.useProgram(P.fw);
@@ -3897,7 +4027,7 @@ void main() {
       const cam = buildCamera(S.aspect, effectiveDistance(S.aspect), S.yaw, S.pitch, 4.65, 0);
       const eye = cam.eye, right = cam.right, up = cam.up, fwd = cam.fwd;
       const tanH = cam.tanHalf, aspect = S.aspect;
-      for (const [sx, sy] of S.pending) {
+      for (const [sx, sy, allowDuet] of S.pending) {
         let dx = fwd[0] + sx * tanH * aspect * right[0] + sy * tanH * up[0];
         let dy = fwd[1] + sx * tanH * aspect * right[1] + sy * tanH * up[1];
         let dz = fwd[2] + sx * tanH * aspect * right[2] + sy * tanH * up[2];
@@ -3908,7 +4038,7 @@ void main() {
         const t = ((star[0] - eye[0]) * fwd[0] + (star[1] - eye[1]) * fwd[1] + (star[2] - eye[2]) * fwd[2]) / den;
         if (t <= 0.5) continue;
         const center = [eye[0] + dx * t, eye[1] + dy * t, eye[2] + dz * t];
-        fw.launch(center, fwRng.int(5), FIREWORK_PALETTES);
+        fw.launch(center, fwRng.int(5), FIREWORK_PALETTES, allowDuet);
       }
       S.pending.length = 0;
     }
@@ -4297,6 +4427,7 @@ void main() {
     S.flowProgress = S.flowOn ? 1 : 0;
     S.pending.length = S.queue.length = 0;
     fw.rockets.length = 0;
+    fw.duets.length = 0;
     fw.life.fill(0);
     METEORS.list.length = 0;
     M_SPARK.life.fill(0);
@@ -4407,7 +4538,7 @@ void main() {
     for (let i = 0; i < n; i++) {
       const fx = -wide + 2 * wide * (i / (n - 1)) + fwRng.u(-0.06, 0.06);
       const fy = 0.18 + fwRng.u(-0.08, 0.16);
-      S.queue.push({ t: 0.06 * i + fwRng.u(0, 0.08), n: [fx, fy] });
+      S.queue.push({ t: 0.06 * i + fwRng.u(0, 0.08), n: [fx, fy, false] });
     }
     toast('齐射烟花');
   }
