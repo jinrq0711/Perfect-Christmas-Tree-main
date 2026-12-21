@@ -51,12 +51,14 @@ async function handle(request,env,store){
       // Best effort per warm instance. Configure rate limiting at the site for production.
       const ip=request.headers.get('eo-connecting-ip')||request.headers.get('x-real-ip');
       if(ip){
-        if(Date.now()-(recent.get(ip)||0)<5000)return fail(429);
+        const bucket=d.action+':'+ip;
+        if(Date.now()-(recent.get(bucket)||0)<5000)return fail(429);
         if(recent.size>=2048)recent.delete(recent.keys().next().value);
-        recent.set(ip,Date.now());
+        recent.set(bucket,Date.now());
       }
       if(d.action==='seal'){
-        const id=Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('');
+        const fingerprint=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(d.envelope+':'+d.opens));
+        const id=Array.from(new Uint8Array(fingerprint,0,16),n=>n.toString(16).padStart(2,'0')).join('');
         const result=await store.tree('seal',{id,envelope:d.envelope,opens:d.opens});
         return result.saved?reply({id},201):fail(result.invalidTime?400:503);
       }
@@ -74,6 +76,7 @@ async function handle(request,env,store){
       return reply({added:await store.add(row)});
     }
     if(typeof d.id!=='string'||!idPattern.test(d.id))return fail(400);
+    if(d.action==='revokeTree'&&store.tree)return reply(await store.tree('revoke',{id:d.id}));
     if(d.action==='approve')await store.approve(d.id);
     else if(d.action==='delete')await store.remove(d.id);
     else return fail(400);

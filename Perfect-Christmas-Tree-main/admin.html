@@ -19,6 +19,10 @@ aside{grid-column:2;grid-row:1/3}aside button:first-child:not(:only-child){color
 <header><input type="password" aria-label="管理口令" placeholder="管理口令" id="token" autocomplete="off"><button class="gold" id="load">查看来信</button></header>
 <p role="status" id="status">新来信通过审核后才会出现在礼盒中。</p>
 <section hidden id="tools" style="display:none"><nav aria-label="筛选来信"><button data-filter="all">全部</button><button data-filter="pending">待审核</button><button data-filter="public">已公开</button></nav><button id="save">导出全部</button><button id="restore">导入备份</button><input type="file" id="file" hidden accept=".json"></section>
+<details id="privateTools" hidden><summary style="cursor:pointer;padding:10px 0;color:#ffdcac">撤销专属树链接</summary>
+<p>粘贴专属链接或 32 位编号。只发送编号，删除后无法恢复，已读或保存的内容无法收回。</p>
+<header><input id="treeId" type="password" autocomplete="off" aria-label="专属链接或编号" placeholder="专属链接或编号"><button id="revokeTree">确认撤销</button></header>
+<p id="treeFeedback" role="status"></p></details>
 <div id="list"></div></main>
 <script>
 const $=id=>document.getElementById(id);
@@ -48,6 +52,7 @@ async function load(){
   }while(cursor);
   rows=[...unique.values()].sort((a,b)=>a.published-b.published||b.created-a.created);
   $('tools').hidden=false;$('tools').style.display='flex';
+  $('privateTools').hidden=false;
   render()
 }
 function render(){
@@ -75,6 +80,16 @@ function render(){
   $('list').replaceChildren(list)
 }
 $('load').onclick=()=>run(load);
+$('token').addEventListener('input',()=>{$('privateTools').hidden=true;$('treeId').value=$('treeFeedback').textContent=''});
+$('revokeTree').onclick=()=>run(async()=>{
+  const value=$('treeId').value.trim(),feedback=$('treeFeedback');
+  const id=/^[a-f0-9]{32}$/.test(value)?value:value.match(/#tree=([a-f0-9]{32})\./)?.[1];
+  if(!id){feedback.textContent='请粘贴含 #tree= 的链接或完整编号';return}
+  if(!confirm('永久删除专属树 '+id.slice(0,6)+'…'+id.slice(-6)+'？此操作无法撤回。'))return;
+  $('treeId').value='';feedback.textContent='';
+  const data=await api('revokeTree',{id});
+  feedback.textContent=data.removed===true?'已撤销，重新打开链接将无法读取。':data.removed===false?'未找到该编号或已经撤销。':'请检查专属树数据库更新。';
+});
 $('token').oninput=()=>{rows=[];$('list').replaceChildren();$('tools').style.display='none'};
 $('save').onclick=()=>run(async()=>{
   await load();
