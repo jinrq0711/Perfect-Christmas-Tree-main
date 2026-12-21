@@ -435,7 +435,7 @@ body:is(.ui-hidden,.opening) #score :is(#score-follow,#score-lines) { pointer-ev
   backdrop-filter:blur(6px) brightness(.62);-webkit-backdrop-filter:blur(6px) brightness(.62);
   -webkit-mask:var(--ink,linear-gradient(transparent,transparent)) center/100% 100% no-repeat;
   mask:var(--ink,linear-gradient(transparent,transparent)) center/100% 100% no-repeat}
-#letterInk{opacity:0;position:fixed;inset:0;pointer-events:none;z-index:20}
+#letterInk{opacity:0;position:fixed;pointer-events:none;z-index:20}
 #dust{position:fixed;inset:0;pointer-events:none;z-index:19}
 body.opening #dust,#hint{display:none}
 #bar #writeWish{border-color:#ebcb8980;background:linear-gradient(145deg,#eec38132,#a27d4312);color:#ffe1a4}
@@ -4827,6 +4827,7 @@ void main() {
       m.font=k.font;m.lineWidth=5;if(label)m.strokeText(label,width/2,by-y);
       Object.assign(frost.style,{left:(a.cx-width/2)+'px',top:y+'px',width:width+'px',height:height+'px'});
       frost.style.setProperty('--ink','url("'+mask.toDataURL()+'")');
+      return {left:Math.floor(a.cx-width/2),top:y,width:width+1,height};
     }
     function typeset(a){
       if(!document.fonts.check('24px WinterInk','祝福') && !a.fontRequested){
@@ -4858,18 +4859,21 @@ void main() {
       const px=k.getImageData(0,0,tmp.width,tmp.height).data;let dots=[];
       for(let i=3;i<px.length;i+=4)if(px[i]>60)dots.push([(i>>2)%tmp.width,Math.floor((i>>2)/tmp.width),rnd(),rnd()-.5,rnd()*6.28]);
       a.dots=dots.filter(()=>rnd()<(isMobile?1350:2100)/dots.length);
-      traceInk(a,k);
-      // Render the lettering once, independent of mobile canvas shadow compositing.
-      textCanvas.width=c.width;textCanvas.height=c.height;
-      textCanvas.style.width=w+'px';textCanvas.style.height=h+'px';
+      const bounds=traceInk(a,k);
+      // Keep the small lettering layer at screen resolution even when particles run at 2x.
+      const scale=Math.min(4,devicePixelRatio||1);
+      textCanvas.width=Math.ceil(bounds.width*scale);textCanvas.height=Math.ceil(bounds.height*scale);
+      Object.assign(textCanvas.style,{left:bounds.left+'px',top:bounds.top+'px',
+        width:textCanvas.width/scale+'px',height:textCanvas.height/scale+'px'});
       const ctx=textCanvas.getContext('2d'),mx=a.cx;
-      ctx.setTransform(dpr,0,0,dpr,0,0);
+      ctx.setTransform(scale,0,0,scale,-bounds.left*scale,-bounds.top*scale);
       ctx.save();ctx.textAlign='center';ctx.textBaseline='middle';
       function ink(s,x,y,color){
-        ctx.lineJoin='round';ctx.lineWidth=1.8;ctx.strokeStyle='rgba(6,9,14,.77)';
-        ctx.shadowColor='#010713';ctx.shadowBlur=5;ctx.strokeText(s,x,y);
-        ctx.fillStyle=color;ctx.shadowBlur=2;ctx.fillText(s,x,y);
-        ctx.shadowBlur=0;ctx.strokeStyle=color;ctx.lineWidth=.38;ctx.strokeText(s,x,y)
+        y=Math.round(y*scale)/scale;
+        ctx.lineJoin='round';ctx.lineWidth=1.45;ctx.strokeStyle='rgba(6,9,14,.85)';
+        ctx.shadowColor='#010713';ctx.shadowBlur=1.1*scale;ctx.strokeText(s,x,y);
+        ctx.shadowBlur=0;ctx.fillStyle=color;ctx.fillText(s,x,y);
+        ctx.strokeStyle=color;ctx.lineWidth=.26;ctx.strokeText(s,x,y)
       }
       ctx.font='500 '+a.fs+'px WinterInk,"Songti SC","SimSun",serif';
       a.lines.forEach((s,i)=>ink(s,mx,a.top+i*a.dy,'#fff8e5'));
