@@ -1,32 +1,43 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>圣诞来信 · 收件箱</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at top right,#143450,transparent 55%),#080f1d;color:#eef6ff;min-height:100vh;font:15px/1.7 system-ui}
-main{max-width:850px;margin:auto;padding:8vh 22px}small{letter-spacing:4px;color:#eed39d}h1{font:32px serif;letter-spacing:4px}
-input,button{background:#12233a;color:inherit;border:1px solid #7796ac77;border-radius:9px;padding:10px 14px;max-width:100%;font:inherit}button{cursor:pointer}button:hover{border-color:#ffe1aa}button:disabled{opacity:.5}
-.gold{color:#102033;background:#f3dcad}section,header{display:flex;flex-wrap:wrap;gap:10px;align-items:center}input{flex:1;min-width:150px}p{color:#b4cadf}
-article{border-top:1px solid #ffffff24;padding:21px 0;overflow-wrap:anywhere}article div{font:20px/1.75 serif;margin:10px 0}time{color:#9cb9d0}b{color:#f3dcad}article button{margin-right:10px;padding:5px 16px}
+*{box-sizing:border-box}html{-webkit-text-size-adjust:100%}
+body{margin:0;background:radial-gradient(ellipse at top right,#143450,transparent 55%) fixed,#080f1d;color:#eef6ff;min-height:100vh;font:14px/1.5 system-ui}
+main{max-width:900px;margin:auto;padding:26px 20px 60px}small{letter-spacing:3px;color:#eed39d;float:right;line-height:32px}h1{font:23px/32px serif;letter-spacing:2px;margin:0 0 14px}
+input,button{background:#12233a;color:inherit;border:1px solid #7796ac77;border-radius:8px;padding:6px 12px;min-height:36px;font:inherit}button{cursor:pointer;font-size:13px}button:hover{border-color:#ffe1aa}button:disabled{opacity:.5}
+.gold,nav [aria-pressed=true]{color:#102033;background:#f3dcad}section,header,nav,aside{display:flex;gap:8px;align-items:center}section{flex-wrap:wrap;margin-bottom:10px}nav{margin-right:auto;gap:4px}input{flex:1;min-width:0;font-size:16px}p{color:#b4cadf;font-size:13px;margin:10px 0}
+article{border-top:1px solid #ffffff24;padding:11px 0;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px 14px;align-items:center;overflow-wrap:anywhere}
+article div{font:14px/1.55 system-ui;grid-column:1}article span{font-size:12px;color:#a6c1d8}b{color:#f3dcad}.published b{color:#91cabe}
+aside{grid-column:2;grid-row:1/3}aside button:first-child:not(:only-child){color:#a8eed7;border-color:#5dcda75e;background:#103233}aside button:last-child{color:#ffbebe;background:transparent;border-color:#de98983d}
+@media(max-width:560px){
+  main{padding:16px 14px 44px}h1{font-size:21px;margin-bottom:10px}small{font-size:10px}
+  button{min-height:40px;padding:5px 10px}input{min-height:40px}
+  section{gap:6px}nav{width:100%}nav button{flex:1}section>button{flex:1;background:transparent;color:#bdd4e9}
+  article{padding:10px 0;column-gap:6px}article div{grid-column:1/-1;grid-row:2}aside{grid-row:1;gap:8px}aside button{min-width:50px}
+}
 </style><main><small>✧　WINTER POST</small><h1>圣诞来信</h1>
 <header><input type="password" aria-label="管理口令" placeholder="管理口令" id="token" autocomplete="off"><button class="gold" id="load">查看来信</button></header>
 <p role="status" id="status">新来信通过审核后才会出现在礼盒中。</p>
-<section hidden id="tools" style="display:none"><button id="save">导出全部</button><button id="restore">导入备份</button><input type="file" id="file" hidden accept=".json"></section>
+<section hidden id="tools" style="display:none"><nav aria-label="筛选来信"><button data-filter="all">全部</button><button data-filter="pending">待审核</button><button data-filter="public">已公开</button></nav><button id="save">导出全部</button><button id="restore">导入备份</button><input type="file" id="file" hidden accept=".json"></section>
 <div id="list"></div></main>
 <script>
 const $=id=>document.getElementById(id);
-let rows=[];
+let rows=[],filter='all';
+const filters=document.querySelectorAll('nav button');
+for(const button of filters)button.onclick=()=>{filter=button.dataset.filter;render()};
 async function api(action,data={}){
   const r=await fetch('/api/wishes',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+$('token').value.trim()},body:JSON.stringify({action,...data})});
   if(!r.ok)throw Error(r.status===403?'口令无效':'操作未完成，请刷新核对');
   return r.json()
 }
 async function run(fn){
+  $('token').disabled=true;
   document.querySelectorAll('button').forEach(b=>b.disabled=true);
   try{await fn()}catch(e){$('status').textContent=e.message}
-  finally{document.querySelectorAll('button').forEach(b=>b.disabled=false)}
+  finally{$('token').disabled=false;document.querySelectorAll('button').forEach(b=>b.disabled=false)}
 }
 function node(tag,value){const n=document.createElement(tag);n.textContent=value;return n}
 async function load(){
-  $('list').replaceChildren();rows=[];$('tools').style.display='none';
   $('status').textContent='正在收信…';
   let cursor='';const unique=new Map();
   do{
@@ -37,19 +48,31 @@ async function load(){
   }while(cursor);
   rows=[...unique.values()].sort((a,b)=>a.published-b.published||b.created-a.created);
   $('tools').hidden=false;$('tools').style.display='flex';
+  render()
+}
+function render(){
+  for(const button of filters)button.setAttribute('aria-pressed',String(filter===button.dataset.filter));
   $('status').textContent=rows.length+' 封来信 · '+rows.filter(x=>!x.published).length+' 封待审核';
+  const list=document.createDocumentFragment();
   for(const r of rows){
-    const el=node('article','');
-    el.append(node('b',r.published?'已公开　':'待审核　'),node('time',new Date(r.created).toLocaleString()),node('div',r.body));
-    if(r.name)el.append(node('p','— '+r.name));
+    if(filter!=='all'&&r.published!==(filter==='public'))continue;
+    const el=node('article',''),meta=node('span',''),actions=node('aside','');
+    if(r.published)el.className='published';
+    const date=new Date(r.created);
+    const time=node('time',date.toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}));
+    time.title=date.toLocaleString();
+    meta.append(node('b',r.published?'已公开　':'待审核　'),time,'　'+(r.name||'匿名'));
+    el.append(meta,node('div',r.body),actions);
     for(const [op,label] of [['approve','通过'],['delete','删除']]){
       if(op==='approve'&&r.published)continue;
       const b=node('button',label);
       b.onclick=()=>run(async()=>{if(op==='delete'&&!confirm('确定永久删除这封来信？'))return;await api(op,{id:r.id});await load()});
-      el.append(b)
+      actions.append(b)
     }
-    $('list').append(el)
+    list.append(el)
   }
+  if(!list.childElementCount)list.append(node('p',filter==='pending'?'暂无待审核来信':filter==='public'?'暂无公开来信':'暂无来信'));
+  $('list').replaceChildren(list)
 }
 $('load').onclick=()=>run(load);
 $('token').oninput=()=>{rows=[];$('list').replaceChildren();$('tools').style.display='none'};
