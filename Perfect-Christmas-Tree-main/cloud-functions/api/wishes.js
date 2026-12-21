@@ -36,16 +36,29 @@ async function handle(request,env,store){
     let d;
     try{d=JSON.parse(raw)}catch{return fail(400)}
     if(!d||typeof d!=='object')return fail(400);
-    if(d.action==='send'){
+    if(d.action==='unseal'){
+      if(!store.tree||typeof d.id!=='string'||!idPattern.test(d.id))return fail(400);
+      const result=await store.tree('unseal',{id:d.id});
+      return reply(result);
+    }
+    if(d.action==='send'||d.action==='seal'){
       if(env.WISH_PAUSED==='1')return fail(503);
       let row;
-      try{row=letter(d,false)}catch{return fail(400)}
+      if(d.action==='seal'){
+        if(!store.tree||typeof d.envelope!=='string'||!/^[A-Za-z0-9_-]{40,2048}$/.test(d.envelope)||
+           !Number.isSafeInteger(d.opens)||d.opens<0)return fail(400);
+      }else try{row=letter(d,false)}catch{return fail(400)}
       // Best effort per warm instance. Configure rate limiting at the site for production.
       const ip=request.headers.get('eo-connecting-ip')||request.headers.get('x-real-ip');
       if(ip){
         if(Date.now()-(recent.get(ip)||0)<5000)return fail(429);
         if(recent.size>=2048)recent.delete(recent.keys().next().value);
         recent.set(ip,Date.now());
+      }
+      if(d.action==='seal'){
+        const id=Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('');
+        const result=await store.tree('seal',{id,envelope:d.envelope,opens:d.opens});
+        return result.saved?reply({id},201):fail(result.invalidTime?400:503);
       }
       await store.add(row);
       return reply({pending:true},201);
@@ -70,8 +83,8 @@ async function handle(request,env,store){
 
 
 export async function onRequest({request,env}){
-  async function rpc(op,item={}){
-      const url=new URL(env.WISH_REST+'/rpc/winter_post');
+  async function rpc(op,item={},routine='winter_post'){
+      const url=new URL(env.WISH_REST+'/rpc/'+routine);
       if(url.protocol!=='https:')throw Error();
       const res=await fetch(url,{method:'POST',redirect:'error',headers:{
         Authorization:'Bearer '+env.WISH_KEY,'Content-Type':'application/json'
@@ -80,6 +93,7 @@ export async function onRequest({request,env}){
       return res.json();
   }
   return handle(request,env,{
+    tree:(op,item)=>rpc(op,item,'winter_tree'),
     draw:()=>rpc('draw'),list:cursor=>rpc('list',{cursor}),add:item=>rpc('add',item),
     approve:id=>rpc('approve',{id}),remove:id=>rpc('remove',{id})
   });
