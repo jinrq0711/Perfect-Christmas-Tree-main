@@ -435,6 +435,7 @@ body:is(.ui-hidden,.opening) #score :is(#score-follow,#score-lines) { pointer-ev
   backdrop-filter:blur(6px) brightness(.62);-webkit-backdrop-filter:blur(6px) brightness(.62);
   -webkit-mask:var(--ink,linear-gradient(transparent,transparent)) center/100% 100% no-repeat;
   mask:var(--ink,linear-gradient(transparent,transparent)) center/100% 100% no-repeat}
+#letterInk{opacity:0;position:fixed;inset:0;pointer-events:none;z-index:20}
 #dust{position:fixed;inset:0;pointer-events:none;z-index:19}
 body.opening #dust,#hint{display:none}
 #bar #writeWish{border-color:#ebcb8980;background:linear-gradient(145deg,#eec38132,#a27d4312);color:#ffe1a4}
@@ -449,8 +450,10 @@ body:is(.ui-hidden,.opening) #guideWish{display:none}
 
 body:has(#paper[open]) :is(#btn-flow,#btn-clean,#guideWish){visibility:hidden} @media(max-width:1020px),(max-aspect-ratio:6/5){body.reading-letter :is(#btn-flow,#btn-clean){visibility:hidden}}
 #paper::backdrop{background:transparent}
-#paper[open]{animation:unfold .38s ease-out}
-@keyframes unfold{from{opacity:0;transform:translateY(18px) rotate(2deg)}}
+#paper[open]{opacity:0;transform:translateY(10px);transition:opacity .46s ease,transform .46s ease}
+#paper[open].shown{opacity:1;transform:translateY(0)}
+#paper[open].closing{transition-duration:.32s;pointer-events:none}
+@media(prefers-reduced-motion:reduce){#paper[open]{transform:none}}
 #wishForm{padding:30px 29px 20px;position:relative}
 #paper .mark{position:absolute;right:43px;top:22px;width:114px;pointer-events:none}
 #paper .seal{font:600 10px Georgia;letter-spacing:2.4px;color:#994535}
@@ -496,7 +499,7 @@ body:has(#paper[open]) :is(#btn-flow,#btn-clean,#guideWish){visibility:hidden} @
 @media(max-width:380px){#wishForm{padding:30px 19px 20px}#paper .mark{width:92px;right:32px}#paper h2{font-size:21px}}
 @media(max-height:490px){#paper textarea{height:68px}#wishForm{padding-block:19px}#paper h2{margin-bottom:6px}#paper .mark{width:75px;top:14px}#paper #sendWish{margin:10px 0}}
 </style>
-<div id="inkFrost" aria-hidden="true"></div><canvas id="dust"></canvas>
+<div id="inkFrost" aria-hidden="true"></div><canvas id="dust"></canvas><canvas id="letterInk"></canvas>
 <small id="guideWish" role="status">轻触树下的礼盒，或点金色信封写祝福</small>
 <dialog id="paper" aria-labelledby="letterTitle"><form id="wishForm"><canvas id="starlace" aria-hidden="true"></canvas>
 <button id="cancelWish" type="button" aria-label="关闭">×</button>
@@ -2075,7 +2078,7 @@ void main() {
       tint*=1.42;
       if(abs(a_speed-u_mail.x)<.1){
         if(p.z>1.55*u_mail.z) p.z+=1.48*u_mail.z*u_mail.y;
-        tint *= 1.6+2.3*u_mail.y;
+        tint *= 1.12+.42*u_mail.y;
       }
     }
     v_phase = a_phase;
@@ -3760,7 +3763,9 @@ void main() {
   }
   function effectiveDistance(aspect) {
     const fit = fitDistance(aspect);
-    return Math.max(S.baseDist, aspect < 0.85 ? Math.max(21.8, fit * 0.92) : fit * 0.82);
+    const portrait=aspect<.85;
+    const start=portrait?Math.max(27.4,fit*1.035):21.2;
+    return Math.max(S.baseDist||start,portrait?Math.max(21.8,fit*.92):fit*.82);
   }
 
   /* ================= 渲染 ================= */
@@ -4096,7 +4101,7 @@ void main() {
     S.textTravel = portraitView || reducedMotion || S.intro ? target :
       target ? Math.min(1,S.textTravel+step) : Math.max(0,S.textTravel-step);
     S.textPath[0] = isPortrait ? 0 : -.62;
-    S.textPath[1] = isPortrait ? .66 : .60;
+    S.textPath[1] = isPortrait ? .613 : .60;
     S.textPath[2] = portraitView ? S.textPath[0] : .62;
     S.textPath[3] = portraitView ? S.textPath[1] :
       Math.max(.60 - .39*smoothstep(1.08,1.7,asp), Math.min(.54,.045 + 150/cssH));
@@ -4217,7 +4222,7 @@ void main() {
     } else if (pointers.size === 2) {
       const pts = [...pointers.values()];
       pinchStart = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
-      pinchDist0 = S.baseDist;
+      pinchDist0 = effectiveDistance(S.aspect);
     }
   });
 
@@ -4271,7 +4276,7 @@ void main() {
     if (S.intro) return;
     const fit = fitDistance(S.aspect);
     // 滚轮向上（deltaY < 0）= 拉近，和原版 pygame 的滚轮方向一致
-    S.baseDist = Math.min(40, Math.max(fit * 0.78, S.baseDist + e.deltaY * 0.012));
+    S.baseDist = Math.min(40, Math.max(fit * 0.78, effectiveDistance(S.aspect) + e.deltaY * 0.012));
   }, { passive: false });
 
   /* ================= 按钮 ================= */
@@ -4506,7 +4511,7 @@ void main() {
     S.crystalLit = false;
     snowHeart.hidden = true;
     S.pitch = CAM_PITCH;
-    S.baseDist = CAM_DIST;
+    S.baseDist = 0;
     S.intro = true;
     S.introT = 0;
     S.sleighDust.length = 0;
@@ -4679,7 +4684,7 @@ void main() {
     else if (k === 'h') toggleClean();
     else if (k === 'm') document.getElementById('btn-meteor').click();
     else if (k === 'v') volley();
-    else if (k === 'r') { S.yaw = CAM_YAW; S.pitch = CAM_PITCH; S.baseDist = CAM_DIST; }
+    else if (k === 'r') { S.yaw = CAM_YAW; S.pitch = CAM_PITCH; S.baseDist = 0; }
     else if (k === 's') wantShot = true;
     else if (k === 'f11') { toggleFullscreen(); e.preventDefault(); }
     else if (k === '-' || k === '_') setExposure(S.exposure - 0.08);
@@ -4744,40 +4749,32 @@ void main() {
       }
       pen.globalAlpha=1
     }
-    const wishes=[
-      ['愿你等的那班车，刚好在你走到站台时到来。','末班车'],
-      ['愿你回家的路上，有人替你留一盏灯。',''],
-      ['愿明年的你，正在过今天偷偷许愿的生活。','小北'],
-      ['把今年第一场雪的好运，分一半给你。',''],
-      ['今天也辛苦啦。今晚就把没做完的事，交给明天吧。','晚安电台'],
-      ['愿你喜欢的人，恰好也在想念你。',''],
-      ['愿你有说走就走的勇气，也有随时能回去的家。','冬青'],
-      ['如果你也在等雪，那我们就算一起过冬了。','远方'],
-      ['愿你遇见的好事，比圣诞树上的星星还多。',''],
-      ['今年的最后几天，记得给自己一份礼物。','阿梨']
-    ];
 
+    let anim=null,near=0,w=0,h=0,dpr=1,points=[];
     const note=$('noteWish'),notice=note.textContent;
-    let busy=false,remote=null,loadingWish=false;
-    async function refill(){
-      if(loadingWish||remote)return;
-      loadingWish=true;
+    let busy=false,remote=null,loadingWish=null,offline=false,requestId=0;
+    function refill(){
+      return loadingWish??=loadWish().finally(()=>{loadingWish=null});
+    }
+    async function loadWish(){
       try{
         const res=await fetch('/api/wishes',{cache:'no-store',signal:AbortSignal.timeout(4500)});
-        if(!res.ok)return;
+        if(!res.ok)throw Error();
         const {wish}=await res.json();
+        offline=false;
         if(Array.isArray(wish)&&wish.length===2&&wish.every(v=>typeof v==='string'))remote=wish;
-      }catch{}finally{loadingWish=false}
+      }catch{offline=true}
     }
     refill();
-    let bag=[],last=null,anim=null,near=0,w=0,h=0,dpr=1,points=[];
     const rnd=Math.random,clip=x=>Math.max(0,Math.min(1,x)),ease=x=>{x=clip(x);return x*x*(3-2*x)};
-    function drawOne(){
 
-      const next=remote;remote=null;refill();
-      if(next&&(!last||last[0]!==next[0]||last[1]!==next[1]))return last=next;
-      if(!bag.length)bag=wishes.filter(x=>x!==last);
-      return last=bag.splice(Math.floor(rnd()*bag.length),1)[0];
+    async function openGift(p){
+      const id=++requestId;
+      if(!remote)await refill();
+      if(id!==requestId||paper.open||S.intro||!S.giftsOn)return;
+      if(remote){
+        present(p,remote);remote=null;refill();
+      }else if(!anim)toast(offline?'暂时连不上来信，请稍后再试':'暂时没有公开来信，点信封写一封吧');
     }
     function boxes(){
       return points.filter(p=>p.x>3&&p.y>0&&p.x<w-3&&p.y<h-3).sort((a,b)=>a.z-b.z);
@@ -4799,7 +4796,7 @@ void main() {
       ctx.globalAlpha=clip(a);ctx.fillStyle='#ffedba';
       ctx.beginPath();ctx.moveTo(x,y-r);ctx.quadraticCurveTo(x+.1*r,y-.08*r,x+r*.75,y);ctx.quadraticCurveTo(x+.1*r,y+.08*r,x,y+r);ctx.quadraticCurveTo(x-.1*r,y+.08*r,x-r*.75,y);ctx.quadraticCurveTo(x-.1*r,y-.08*r,x,y-r);ctx.fill();ctx.globalAlpha=1
     }
-    const frost=$('inkFrost');
+    const frost=$('inkFrost'),textCanvas=$('letterInk');
     // 复用 Merry Christmas 的双层光斑曲线，预绘后只缩放贴图。
     const letterDust=[[255,245,222],[227,246,255]].map(rgb=>{
       const sprite=document.createElement('canvas');
@@ -4853,24 +4850,45 @@ void main() {
         lines=[];for(let i=0;i<n;i=split[i])lines.push(chars.slice(i,split[i]).join('').trim())
       }
       wrap();while(fs>13&&fs*1.66*lines.length>h*.45){fs--;wrap()}
-      a.fs=fs;a.lines=lines;a.cx=wide?w*.775:w/2;a.mid=h*(wide?.425:.38);a.dy=fs*1.66;a.top=a.mid-(lines.length-1)*a.dy/2;
+      a.fs=fs;a.lines=lines;a.cx=wide?w*.775:w/2;a.mid=h*(wide?.425:w<h?.45:.425);a.dy=fs*1.66;a.top=a.mid-(lines.length-1)*a.dy/2;
 
 
       tmp.width=Math.ceil(w);tmp.height=Math.ceil(h);k.font='500 '+fs+'px WinterInk,"Songti SC","SimSun",serif';k.textAlign='center';k.textBaseline='middle';k.fillStyle='white';
       lines.forEach((l,j)=>k.fillText(l,a.cx,a.top+j*a.dy));
       const px=k.getImageData(0,0,tmp.width,tmp.height).data;let dots=[];
       for(let i=3;i<px.length;i+=4)if(px[i]>60)dots.push([(i>>2)%tmp.width,Math.floor((i>>2)/tmp.width),rnd(),rnd()-.5,rnd()*6.28]);
-      a.dots=dots.filter(()=>rnd()<2100/dots.length);
+      a.dots=dots.filter(()=>rnd()<(isMobile?1350:2100)/dots.length);
       traceInk(a,k);
+      // Render the lettering once, independent of mobile canvas shadow compositing.
+      textCanvas.width=c.width;textCanvas.height=c.height;
+      textCanvas.style.width=w+'px';textCanvas.style.height=h+'px';
+      const ctx=textCanvas.getContext('2d'),mx=a.cx;
+      ctx.setTransform(dpr,0,0,dpr,0,0);
+      ctx.save();ctx.textAlign='center';ctx.textBaseline='middle';
+      function ink(s,x,y,color){
+        ctx.lineJoin='round';ctx.lineWidth=1.8;ctx.strokeStyle='rgba(6,9,14,.77)';
+        ctx.shadowColor='#010713';ctx.shadowBlur=5;ctx.strokeText(s,x,y);
+        ctx.fillStyle=color;ctx.shadowBlur=2;ctx.fillText(s,x,y);
+        ctx.shadowBlur=0;ctx.strokeStyle=color;ctx.lineWidth=.38;ctx.strokeText(s,x,y)
+      }
+      ctx.font='500 '+a.fs+'px WinterInk,"Songti SC","SimSun",serif';
+      a.lines.forEach((s,i)=>ink(s,mx,a.top+i*a.dy,'#fff8e5'));
+      const by=a.top+a.lines.length*a.dy+7;
+      ctx.font='17px WinterInk,"Microsoft YaHei",sans-serif';if(a.signature)ink(a.signature,mx,by,'#ffde9e');
+      ctx.restore();
+
     }
     function clear(){
+      textCanvas.style.opacity='0';textCanvas.style.visibility='hidden';
       frost.style.opacity=0;frost.style.removeProperty("--ink");
       document.body.classList.remove('reading-letter');anim=null;guide.textContent=S.giftsOn?'轻触树下的礼盒，或点金色信封写祝福':'点 🎁 显示礼物与铃铛，或点金色信封写祝福';
     }
     function present(p,msg,sending=false){
-      if(!p)return;
+      if(!p||!msg)return;
+      textCanvas.style.opacity=frost.style.opacity='0';
+      textCanvas.style.visibility='hidden';
       document.body.classList.add('reading-letter');const name=msg[1].trim();
-      anim={id:p.id,start:performance.now(),msg,sending,signature:name?'—  '+name+'  —':''};
+      anim={id:p.id,age:0,lastFrame:0,msg,sending,signature:name?'—  '+name+'  —':''};
       typeset(anim);
       guide.textContent=sending?'已寄出，审核通过后就能被拆到':msg[0]+(name?' —— '+name:'');
       guide.style.opacity=sending?'1':'0';
@@ -4882,9 +4900,25 @@ void main() {
       return b[Math.floor(rnd()*b.length)]||boxes()[0]||points[0]
     }
 
-    $('writeWish').onclick=()=>{dismiss();note.textContent=notice;paper.showModal();body.focus()};
-    $('cancelWish').onclick=()=>paper.close();
-    paper.addEventListener('click',e=>{if(e.target===paper)paper.close()});paper.onkeydown=e=>e.stopPropagation();
+    let closing=null;
+    function closePaper(){
+      if(closing)return closing;
+      if(!paper.open)return Promise.resolve();
+      paper.classList.add('closing');paper.classList.remove('shown');
+      closing=new Promise(resolve=>setTimeout(()=>{
+        paper.close();paper.classList.remove('closing');closing=null;resolve()
+      },350));
+      return closing
+    }
+    $('writeWish').onclick=()=>{
+      if(closing||paper.open)return;requestId++;
+      dismiss();note.textContent=notice;paper.showModal();
+      if(!isTouch)body.focus({preventScroll:true});
+      requestAnimationFrame(()=>requestAnimationFrame(()=>{if(paper.open&&!closing)paper.classList.add('shown')}));
+    };
+    $('cancelWish').onclick=closePaper;
+    paper.oncancel=e=>{e.preventDefault();closePaper()};
+    paper.addEventListener('click',e=>{if(e.target===paper)closePaper()});paper.onkeydown=e=>e.stopPropagation();
     function sync(){
       const n=[...body.value].length;$('counterWish').textContent=n+' / 80';
       $('sendWish').disabled=busy||!body.value.trim()||n>80||[...nick.value].length>12;
@@ -4895,7 +4929,7 @@ void main() {
     }
 
     $('wishForm').onsubmit=async e=>{
-      e.preventDefault();sync();if($('sendWish').disabled)return;
+      e.preventDefault();sync();if(closing||$('sendWish').disabled)return;
       const msg=[body.value.trim().replace(/\s+/g,' '),nick.value.trim()];
       busy=true;sync();body.readOnly=nick.readOnly=true;note.textContent='正在寄出…';
       try{
@@ -4903,17 +4937,20 @@ void main() {
           body:JSON.stringify({action:'send',body:msg[0],name:msg[1]}),signal:AbortSignal.timeout(8000)});
         if(res.status===429){note.textContent='寄得太快了，请稍后再试';return}
         if(!res.ok||!(await res.json()).pending)throw Error();
-        body.value=nick.value='';
-        if(paper.open){paper.close();present(choose(),msg,true)}
+        if(paper.open){await closePaper();present(choose(),msg,true)}
         else toast('已寄出，审核后公开');
+        body.value=nick.value='';
       }catch{note.textContent='未确认送达，已保留文字，请稍后重试'}
       finally{busy=false;body.readOnly=nick.readOnly=false;sync()}
     };
-    canvas.addEventListener('pointermove',e=>{near=hit(e.clientX,e.clientY)?.id||0;canvas.style.cursor=near?'pointer':''});
+    canvas.addEventListener('pointermove',e=>{near=e.pointerType==='touch'?0:(hit(e.clientX,e.clientY)?.id||0);canvas.style.cursor=near?'pointer':''});
     canvas.addEventListener('pointerleave',()=>near=0);
     function tap(e){
       const p=hit(e.clientX,e.clientY);
-      if(p){present(p,drawOne());return true}
+      if(p){
+        openGift(p);
+        return true
+      }
       if(anim){dismiss();return true}return false
     }
 
@@ -4932,13 +4969,17 @@ void main() {
       if(!anim){
         for(const p of boxes().slice(0,10)){
           const s=.5+.5*Math.sin(clock*2.5+p.id*5.7),active=near===p.id;
-          glow(p.x,p.y-p.r,Math.max(12,p.r*1.8),active?.9:.16+.16*s);
-          spark(p.x,p.y-p.r*1.35,active?11:3+s*4,active?1:s*.95)
+          glow(p.x,p.y-p.r,Math.min(18,Math.max(7,p.r)),active?.32:.06+.07*s);
+          spark(p.x,p.y-p.r*1.35,active?4:1+s*1.5,active?.75:s*.4)
         }
         return [near,0,0,0]
       }
-      const a=anim,p=points[a.id-1],t=clock-a.start/1000,send=a.sending;
-      const arrive=reducedMotion?.16:1.96,depart=reducedMotion?.22:1.82;
+      const a=anim,p=points[a.id-1],send=a.sending;
+      if(!p){clear();return [0,0,0,0]}
+      if(a.lastFrame)a.age+=Math.min(.09,Math.max(0,clock-a.lastFrame));
+      a.lastFrame=clock;
+      const t=a.age;
+      const arrive=reducedMotion?1.15:1.96,depart=reducedMotion?1.12:1.82;
       const hold=send?.42:arrive+Math.max(3.2,Math.min(8,[...a.msg[0]].length*.105)),exit=hold+depart;
       if(t>exit){dismiss();return [0,0,0,0]}
       const mx=a.cx,fade=1-ease((t-hold)/depart);
@@ -4947,35 +4988,25 @@ void main() {
       const bright=send?1-ease((t-hold)/.52):ease((t-arrive*.66)/(arrive*.34))*(1-ease((t-hold)/(depart*.33)));
 
       frost.style.opacity=String(bright);
-      ctx.save();ctx.globalAlpha=bright;ctx.textAlign='center';ctx.textBaseline='middle';
-      function ink(s,x,y,color){
-        ctx.lineJoin='round';ctx.lineWidth=1.8;ctx.strokeStyle='rgba(6,9,14,.77)';
-        ctx.shadowColor='#010713';ctx.shadowBlur=5;ctx.strokeText(s,x,y);
-        ctx.fillStyle=color;ctx.shadowBlur=2;ctx.fillText(s,x,y);
-        ctx.shadowBlur=0;ctx.strokeStyle=color;ctx.lineWidth=.38;ctx.strokeText(s,x,y)
-      }
-      ctx.font='500 '+a.fs+'px WinterInk,"Songti SC","SimSun",serif';
-      a.lines.forEach((s,i)=>ink(s,mx,a.top+i*a.dy,'#fff8e5'));
-      const by=a.top+a.lines.length*a.dy+7;
-      ctx.font='17px WinterInk,"Microsoft YaHei",sans-serif';if(a.signature)ink(a.signature,mx,by,'#ffde9e');
-      ctx.restore();
+      textCanvas.style.opacity=String(bright);
+      textCanvas.style.visibility=bright>0?'visible':'hidden';
       const leaving=send||t>=hold;
-      if(!reducedMotion&&(t<arrive||leaving)){
+      if((!send&&t<arrive)||leaving){
         const endX=send||!leaving?p.x:sx,endY=send||!leaving?p.y-p.r:sy;
         ctx.save();ctx.globalCompositeOperation='lighter';
         for(const [x,y,r,b,angle] of a.dots){
           let u=clip(((leaving?(t-hold)/depart:(t-.16)/(arrive-.16))-r*.25)/.75);if(u===1&&leaving||!u&&!leaving)continue;
           let f=leaving?1-ease(u):ease(u),wave=Math.sin(f*Math.PI);
-          const px=endX+(x-endX)*f+wave*(Math.sin(f*9+angle*.35)*42+b*104);
-          const py=endY+(y-endY)*f+wave*(Math.cos(f*7+angle)*28+b*85-45);
-          ctx.globalAlpha=clip(.86*(1-bright)*(.3+Math.sin(u*3.14))+.08*wave);
+          const px=reducedMotion?x+wave*8*b:endX+(x-endX)*f+wave*(Math.sin(f*9+angle*.35)*42+b*104);
+          const py=reducedMotion?y+wave*7:endY+(y-endY)*f+wave*(Math.cos(f*7+angle)*28+b*85-45);
+          ctx.globalAlpha=(reducedMotion?.55:1)*clip(.86*(1-bright)*(.3+Math.sin(u*3.14))+.08*wave);
           const size=3.1+1.9*Math.abs(b*2);
           ctx.drawImage(letterDust[r<.5?0:1],px-size/2,py-size/2,size,size);
         }
         ctx.restore()
       }
-      if(lift){glow(p.x,p.y-p.r,56,lift);spark(p.x,p.y-p.r,17*lift,1)}
-      if(!send&&leaving)glow(sx,sy,78,ease((t-hold-depart*.44)/(depart*.31))*fade*2);
+      if(lift)glow(p.x,p.y-p.r,Math.min(23,p.r+7),.32*lift);
+      if(!send&&leaving&&!reducedMotion)glow(sx,sy,78,ease((t-hold-depart*.44)/(depart*.31))*fade*2);
       return [p.id,lift,p.half,1]
     }
     return {paint,tap,dismiss}
@@ -5025,7 +5056,7 @@ void main() {
     S.giftsOn=S.bellsOn=true;
     S.giftsFade=S.bellsFade=1;
     syncDecorations();
-    S.baseDist=21.2;
+    S.baseDist=0;
 
     
     window.__ct = { S, gl, get count() { return particleCount; }, fw, useHDR, maxPoint };
