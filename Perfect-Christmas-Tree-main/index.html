@@ -501,6 +501,56 @@ body:has(#paper[open]) :is(#btn-flow,#btn-clean,#guideWish){visibility:hidden} @
 </style>
 <div id="inkFrost" aria-hidden="true"></div><canvas id="dust"></canvas><canvas id="letterInk"></canvas>
 <small id="guideWish" role="status">轻触树下的礼盒，或点金色信封写祝福</small>
+<style>
+#paper #makeTree{display:block;color:#ffdc9f;font:14px system-ui;border:1px solid #f7d79955;border-radius:24px;padding:9px 15px;margin:-12px 0 12px}
+#treePanel{box-sizing:border-box;width:min(390px,92vw);max-height:92dvh;margin:auto;padding:26px 23px 19px;overflow:auto;touch-action:pan-y;border-radius:20px;border:1px solid #a9cdf750;background:radial-gradient(ellipse at top right,#234263,transparent 60%),#091526f7;color:#eef6ff;font:14px/1.6 system-ui;color-scheme:dark}
+#treePanel::backdrop{background:#03091988}
+#treePanel[open]{animation:winterRise .38s ease-out}
+@keyframes winterRise{from{opacity:0;transform:translateY(8px)}}
+#treePanel *{box-sizing:border-box;touch-action:pan-y}
+#treePanel [hidden]{display:none!important}
+#treePanel h2{margin:6px 0 16px;letter-spacing:3px;font:24px WinterInk,serif}
+#treePanel small{font:11px Georgia;letter-spacing:3px;color:#f6d596}
+#treePanel label{display:block;color:#ffdfa6;margin:10px 0}
+#treePanel :is(input:not([type=checkbox]),textarea){display:block;max-width:100%;width:100%;background:#020b194d;border:1px solid #bbd8f742;border-radius:9px;color:#fff8eb;font:16px/1.5 system-ui;padding:8px 10px;margin-top:4px;user-select:text;-webkit-user-select:text;resize:none}
+#treePanel input[type=checkbox]{accent-color:#eac88c;width:17px;height:17px;vertical-align:middle;margin:0 8px 2px 0}
+#treePanel button{cursor:pointer;background:#ffddac;color:#132137;font:15px system-ui;padding:11px 14px;border:0;width:100%;border-radius:28px;margin-top:8px}
+#treePanel button:disabled{opacity:.55}
+#treePanel #treeClose{position:absolute;top:5px;right:6px;width:44px;background:none;color:white;font-size:21px;margin:0}
+#treePanel p{font-size:13px;color:#c3d7ea;margin:10px 0;overflow-wrap:anywhere}
+#treePanel #treeStatus{color:#ffddac;text-align:center}
+#treePanel #treeStatus:empty{display:none}
+#treePanel #treeClock{text-align:center;font:22px/2 Georgia;color:#ffe3ae;font-variant-numeric:tabular-nums}
+body.personal:not(.reading-letter) #guideWish{font-size:0}
+body.personal:not(.reading-letter) #guideWish:after{content:attr(data-hint);font-size:13px;letter-spacing:1px}
+</style>
+<dialog id="treePanel" aria-labelledby="treeTitle">
+<small>✧　WINTER POST</small><button id="treeClose" type="button" aria-label="关闭专属树">×</button>
+<h2 id="treeTitle">专属圣诞树</h2>
+<form id="treeCreate" autocomplete="off">
+  <label>送给谁<input id="treeTo" placeholder="对方的昵称，最多 12 字" required maxlength="12"></label>
+  <label>藏进礼盒的祝福<textarea id="treeBody" rows="3" required maxlength="80" placeholder="写一句只想对 TA 说的话，最多 80 字"></textarea></label>
+  <label>署名<input id="treeName" placeholder="留空即匿名" maxlength="12"></label>
+  <label><input id="treeTimed" type="checkbox">定时解锁</label>
+  <label hidden id="treeWhen">按本机所在时区选择，最晚 90 天内<input type="datetime-local" id="treeDate"></label>
+  <label><input id="treeSplit" type="checkbox">另发口令</label>
+  <p id="treePrivacy">拿到完整链接的人都可以拆开。担心被转发，请勾选另发口令。</p>
+  <button id="treeSave">生成分享链接</button>
+</form>
+<section hidden id="treeResult">
+  <p id="treeReady"></p>
+  <textarea id="treeLink" readonly rows="3" aria-label="分享链接"></textarea>
+  <button data-copy="treeLink">复制链接</button>
+  <div hidden id="treeExtra"><label>口令 · 请通过其他渠道发送<input id="treeCode" readonly></label><button data-copy="treeCode">复制口令</button></div>
+  <p>请先保存，再关闭。链接和口令丢失后无法找回。</p>
+</section>
+<section hidden id="treeWait"><p id="treeAt"></p><div id="treeClock"></div><button id="treeRetry">重新查看</button></section>
+<form hidden id="treeUnlock" autocomplete="off">
+  <label>输入对方单独发来的口令<input id="treeSecret" required autocapitalize="none" spellcheck="false" placeholder="12 位，区分大小写"></label>
+  <button>拆开礼盒</button>
+</form>
+<p id="treeStatus" role="status"></p>
+</dialog>
 <dialog id="paper" aria-labelledby="letterTitle"><form id="wishForm"><canvas id="starlace" aria-hidden="true"></canvas>
 <button id="cancelWish" type="button" aria-label="关闭">×</button>
 <svg class="mark" viewBox="0 0 130 94" aria-hidden="true">
@@ -508,8 +558,8 @@ body:has(#paper[open]) :is(#btn-flow,#btn-clean,#guideWish){visibility:hidden} @
 <g stroke="#ffe9c1" fill="none"><path d="M70 11h47v63H70z"/><path d="M72 63q21-9 43-3M74 66q20-6 39-4"/><path stroke="#cfecff" stroke-linecap="round" stroke-width="1.6" d="M94 23Q80 35 102 29Q106 31 86 37Q73 43 105 38Q116 39 83 48Q65 54 108 49Q113 50 97 55"/><path fill="#ffda92" d="M94 13l1 4 4 1-4 1-1 4-1-4-4-1 4-1z"/></g>
 <g fill="#fff5d8"><circle cx="79" cy="24" r="1.6"/><circle cx="110" cy="32" r="1.4"/><circle cx="78" cy="39" r="1.1"/><circle cx="105" cy="20" r="1.1"/><text x="94" y="72" text-anchor="middle" font-size="7" font-family="Georgia">NOËL</text></g></g>
 <g stroke="#f9ddad" opacity=".85" fill="none" transform="rotate(-11 52 60)"><circle cx="54" cy="57" r="25"/><circle cx="54" cy="57" r="21"/><path d="M32 50h44M32 64h44M1 45q8-4 15 0t16 0M1 51q8-4 15 0t16 0M1 57q8-4 15 0t16 0"/><text fill="#ffdfad" stroke="none" font-family="Georgia" text-anchor="middle" font-size="10" x="54" y="61">25 DEC</text></g></svg>
-<div class="seal">WINTER POST</div><h2 id="letterTitle">圣诞来信</h2>
-<textarea id="bodyWish" required aria-label="祝福语" placeholder="给拆开这份礼物的人，"></textarea>
+<div class="seal">WINTER POST</div><h2 id="letterTitle">公共来信</h2>
+<button type="button" id="makeTree">✧　制作专属树　›</button><textarea id="bodyWish" required aria-label="祝福语" placeholder="给拆开这份礼物的人，"></textarea>
 <output id="counterWish">0 / 80</output>
 <label>署名<input id="nameWish" autocomplete="off" placeholder="留空即匿名，最多 12 字"></label>
 <button id="sendWish" type="submit" disabled>放入礼盒 <span>✧</span></button>
@@ -4765,10 +4815,10 @@ void main() {
         if(Array.isArray(wish)&&wish.length===2&&wish.every(v=>typeof v==='string'))remote=wish;
       }catch{offline=true}
     }
-    refill();
+    const personal=location.hash.startsWith("#tree=");if(!personal)refill();
     const rnd=Math.random,clip=x=>Math.max(0,Math.min(1,x)),ease=x=>{x=clip(x);return x*x*(3-2*x)};
 
-    async function openGift(p){
+    async function openGift(p){if(personal)return unwrap(p);
       const id=++requestId;
       if(!remote)await refill();
       if(id!==requestId||paper.open||S.intro||!S.giftsOn)return;
@@ -4920,6 +4970,146 @@ void main() {
       if(!isTouch)body.focus({preventScroll:true});
       requestAnimationFrame(()=>requestAnimationFrame(()=>{if(paper.open&&!closing)paper.classList.add('shown')}));
     };
+    const panel=$('treePanel'),statusTree=$('treeStatus'),initialHash=location.hash;
+    const invitation=/^#tree=([a-f0-9]{32})\.([A-Za-z0-9_-]{31}|[A-Za-z0-9_-]{43})$/.exec(initialHash);
+    let sealing=false,fetching=false,timerTree,openedTree,targetBox,cipherTree;
+    window.addEventListener('hashchange',()=>{if(location.hash!==initialHash)location.reload()});
+    const encodeTree=arr=>btoa(String.fromCharCode(...arr)).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'');
+    const decodeTree=str=>Uint8Array.from(atob(str.replaceAll('-','+').replaceAll('_','/')),c=>c.charCodeAt(0));
+    function treePage(section,title){
+      clearInterval(timerTree);
+      for(const id of ['treeCreate','treeResult','treeWait','treeUnlock'])$(id).hidden=id!==section;
+      $('treeTitle').textContent=title;statusTree.textContent='';
+      if(!panel.open)panel.showModal();
+      panel.scrollTop=0;
+    }
+    function leaveTree(){
+      if(sealing)return;
+      if(!$('treeResult').hidden){
+        if(!confirm('确认已保存分享链接和所需口令？关闭后无法找回。'))return;
+        $('treeLink').value=$('treeCode').value='';
+      }
+      clearInterval(timerTree);panel.close();$('treeSecret').value='';
+    }
+    panel.onkeydown=e=>e.stopPropagation();
+    panel.oncancel=e=>{e.preventDefault();leaveTree()};
+    $('treeClose').onclick=leaveTree;
+    async function treeAPI(data){
+      const res=await fetch('/api/wishes',{method:'POST',cache:'no-store',redirect:'error',
+        headers:{'Content-Type':'application/json'},body:JSON.stringify(data),signal:AbortSignal.timeout(10000)});
+      if(!res.ok)throw Error(String(res.status));
+      return res.json()
+    }
+    $('makeTree').onclick=async()=>{
+      if(busy||closing)return;
+      await closePaper();treePage('treeCreate','专属圣诞树');
+    };
+    $('treeTimed').onchange=()=>{
+      $('treeWhen').hidden=!$('treeTimed').checked;
+      $('treeDate').required=$('treeTimed').checked;
+    };
+    $('treeSplit').onchange=()=>{
+      $('treePrivacy').textContent=$('treeSplit').checked?'生成随机口令，请与链接分开发送。两者缺一不可。':'拿到完整链接的人都可以拆开。担心被转发，请勾选另发口令。';
+    };
+    $('treeCreate').onsubmit=async e=>{
+      e.preventDefault();if(sealing)return;
+      const fields=['treeTo','treeBody','treeName'].map(id=>$(id).value.trim().replace(/\s+/g,' '));
+      if(!fields[0]||!fields[1]||fields.some((v,i)=>v.length>[12,80,12][i])){statusTree.textContent='请检查昵称、祝福和署名的长度';return}
+      const opens=$('treeTimed').checked?new Date($('treeDate').value).getTime():0;
+      const split=$('treeSplit').checked;
+      if(!Number.isSafeInteger(opens)||($('treeTimed').checked&&opens<=0)){statusTree.textContent='请检查解锁时间';return}
+      if(!crypto.subtle){statusTree.textContent='请在支持加密的浏览器中用 HTTPS 打开';return}
+      sealing=true;statusTree.textContent='正在封好礼物…';
+      const disable=value=>{for(const input of $('treeCreate').elements)input.disabled=value};
+      disable(true);
+      try{
+        const key=await crypto.subtle.generateKey({name:'AES-GCM',length:256},true,['encrypt']);
+        const secret=encodeTree(new Uint8Array(await crypto.subtle.exportKey('raw',key)));
+        const iv=crypto.getRandomValues(new Uint8Array(12));
+        const bytes=new TextEncoder().encode(JSON.stringify(fields));
+        const encrypted=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,bytes);
+        const envelope=encodeTree([...iv,...new Uint8Array(encrypted)]);
+        const result=await treeAPI({action:'seal',opens,envelope});
+        if(!/^[a-f0-9]{32}$/.test(result.id))throw Error();
+        $('treeLink').value=location.origin+location.pathname+'#tree='+result.id+'.'+secret.slice(split?12:0);
+        $('treeCode').value=split?secret.slice(0,12):'';
+        $('treeExtra').hidden=!split;
+        $('treeReady').textContent='给 '+fields[0]+' 的礼物 · '+(opens?new Date(opens).toLocaleString()+' 解锁':'现在就能拆开');
+        $('treeCreate').reset();$('treeTimed').onchange();$('treeSplit').onchange();
+        treePage('treeResult','礼物已封好');
+      }catch(err){
+        statusTree.textContent=err.message==='400'?'请选择未来 90 天内的时间':err.message==='429'?'请稍等几秒再试':'暂时无法生成链接，已保留文字，请稍后重试';
+      }finally{sealing=false;disable(false)}
+    };
+    for(const button of panel.querySelectorAll('[data-copy]'))button.onclick=async()=>{
+      const field=$(button.dataset.copy);
+      try{await navigator.clipboard.writeText(field.value);statusTree.textContent=field.id==='treeCode'?'口令已复制':'链接已复制'}
+      catch{field.focus();field.select();statusTree.textContent='请长按选中的内容复制'}
+    };
+    function revealTree(){
+      if(panel.open)leaveTree();
+      const [to,msg,from]=openedTree;
+      guide.dataset.hint='致 '+to+' · 轻触礼盒再次阅读';
+      present(targetBox,['致 '+to+'，'+msg,from])
+    }
+    async function decipher(code){
+      try{
+        const raw=decodeTree(code+invitation[2]);
+        const key=await crypto.subtle.importKey('raw',raw,'AES-GCM',false,['decrypt']);
+        const data=decodeTree(cipherTree);
+        const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:data.slice(0,12)},key,data.slice(12));
+        const fields=JSON.parse(new TextDecoder().decode(plain));
+        if(!Array.isArray(fields)||fields.length!==3||fields.some((v,i)=>typeof v!=='string'||v.length>[12,80,12][i]))throw Error();
+        openedTree=fields;revealTree();
+      }catch{
+        if(code)statusTree.textContent='口令不匹配，请核对大小写和链接';
+        else toast('无法打开，请核对完整链接')
+      }
+    }
+    $('treeUnlock').onsubmit=e=>{
+      e.preventDefault();const code=$('treeSecret').value.trim();
+      if(!/^[A-Za-z0-9_-]{12}$/.test(code)){statusTree.textContent='请输入完整的 12 位口令';return}
+      decipher(code)
+    };
+    $('treeRetry').onclick=()=>unwrap(targetBox);
+    async function unwrap(box){
+      if(!invitation)return toast('专属链接不完整，请重新复制');
+      if(!crypto.subtle)return toast('请使用支持加密的 HTTPS 浏览器');
+      if(fetching||!box)return;
+      targetBox=box;
+      if(openedTree)return revealTree();
+      fetching=true;
+      try{
+        if(!cipherTree){
+          const result=await treeAPI({action:'unseal',id:invitation[1]});
+          if(result.missing)return toast('未找到这棵树，请核对链接');
+          if(result.opens){
+            treePage('treeWait','礼物还在路上');
+            $('treeAt').textContent=new Date(result.opens).toLocaleString()+' 解锁（本地时间）';
+            const end=performance.now()+result.opens-result.now;
+            const tick=()=>{
+              const s=Math.max(0,Math.ceil((end-performance.now())/1000));
+              $('treeClock').textContent=s?Math.floor(s/86400)+' 天 '+[s/3600,s/60%60,s%60].map(v=>String(Math.floor(v)).padStart(2,'0')).join(':'):'时间到了';
+              $('treeRetry').textContent=s?'重新查看':'拆开礼盒';
+              if(!s)clearInterval(timerTree);
+            };
+            timerTree=setInterval(tick,1000);tick();return
+          }
+          if(!result.envelope)throw Error();
+          cipherTree=result.envelope
+        }
+        if(invitation[2].length===31)treePage('treeUnlock','这封信有口令');
+        else await decipher('')
+      }catch{if(panel.open)statusTree.textContent='暂时无法打开，请稍后重试';else toast('暂时无法打开，请稍后重试')}
+      finally{fetching=false}
+    }
+    if(personal){
+      document.body.classList.add('personal');
+      guide.dataset.hint=invitation?'专属圣诞树 · 轻触礼盒或信封拆礼物':'链接不完整，请重新复制';
+      $('writeWish').title='拆开专属礼物';$('writeWish').setAttribute('aria-label','拆开专属礼物');
+      $('writeWish').onclick=()=>unwrap(choose());
+    }
+
     $('cancelWish').onclick=closePaper;
     paper.oncancel=e=>{e.preventDefault();closePaper()};
     paper.addEventListener('click',e=>{if(e.target===paper)closePaper()});paper.onkeydown=e=>e.stopPropagation();
