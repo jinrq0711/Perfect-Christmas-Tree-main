@@ -1,0 +1,71 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>圣诞来信 · 收件箱</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at top right,#143450,transparent 55%),#080f1d;color:#eef6ff;min-height:100vh;font:15px/1.7 system-ui}
+main{max-width:850px;margin:auto;padding:8vh 22px}small{letter-spacing:4px;color:#eed39d}h1{font:32px serif;letter-spacing:4px}
+input,button{background:#12233a;color:inherit;border:1px solid #7796ac77;border-radius:9px;padding:10px 14px;max-width:100%;font:inherit}button{cursor:pointer}button:hover{border-color:#ffe1aa}button:disabled{opacity:.5}
+.gold{color:#102033;background:#f3dcad}section,header{display:flex;flex-wrap:wrap;gap:10px;align-items:center}input{flex:1;min-width:150px}p{color:#b4cadf}
+article{border-top:1px solid #ffffff24;padding:21px 0;overflow-wrap:anywhere}article div{font:20px/1.75 serif;margin:10px 0}time{color:#9cb9d0}b{color:#f3dcad}article button{margin-right:10px;padding:5px 16px}
+</style><main><small>✧　WINTER POST</small><h1>圣诞来信</h1>
+<header><input type="password" aria-label="管理口令" placeholder="管理口令" id="token" autocomplete="off"><button class="gold" id="load">查看来信</button></header>
+<p role="status" id="status">新来信通过审核后才会出现在礼盒中。</p>
+<section hidden id="tools" style="display:none"><button id="save">导出全部</button><button id="restore">导入备份</button><input type="file" id="file" hidden accept=".json"></section>
+<div id="list"></div></main>
+<script>
+const $=id=>document.getElementById(id);
+let rows=[];
+async function api(action,data={}){
+  const r=await fetch('/api/wishes',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+$('token').value.trim()},body:JSON.stringify({action,...data})});
+  if(!r.ok)throw Error(r.status===403?'口令无效':'操作未完成，请刷新核对');
+  return r.json()
+}
+async function run(fn){
+  document.querySelectorAll('button').forEach(b=>b.disabled=true);
+  try{await fn()}catch(e){$('status').textContent=e.message}
+  finally{document.querySelectorAll('button').forEach(b=>b.disabled=false)}
+}
+function node(tag,value){const n=document.createElement(tag);n.textContent=value;return n}
+async function load(){
+  $('list').replaceChildren();rows=[];$('tools').style.display='none';
+  $('status').textContent='正在收信…';
+  let cursor='';const unique=new Map();
+  do{
+    const page=await api('list',{cursor});
+    for(const r of page.rows)if(!unique.get(r.id)?.published)unique.set(r.id,r);
+    if(page.cursor&&cursor===page.cursor)throw Error('分页异常，请稍后重试');
+    cursor=page.cursor;
+  }while(cursor);
+  rows=[...unique.values()].sort((a,b)=>a.published-b.published||b.created-a.created);
+  $('tools').hidden=false;$('tools').style.display='flex';
+  $('status').textContent=rows.length+' 封来信 · '+rows.filter(x=>!x.published).length+' 封待审核';
+  for(const r of rows){
+    const el=node('article','');
+    el.append(node('b',r.published?'已公开　':'待审核　'),node('time',new Date(r.created).toLocaleString()),node('div',r.body));
+    if(r.name)el.append(node('p','— '+r.name));
+    for(const [op,label] of [['approve','通过'],['delete','删除']]){
+      if(op==='approve'&&r.published)continue;
+      const b=node('button',label);
+      b.onclick=()=>run(async()=>{if(op==='delete'&&!confirm('确定永久删除这封来信？'))return;await api(op,{id:r.id});await load()});
+      el.append(b)
+    }
+    $('list').append(el)
+  }
+}
+$('load').onclick=()=>run(load);
+$('token').oninput=()=>{rows=[];$('list').replaceChildren();$('tools').style.display='none'};
+$('save').onclick=()=>run(async()=>{
+  await load();
+  const a=node('a','');a.href=URL.createObjectURL(new Blob([JSON.stringify({version:1,rows})],{type:'application/json'}));
+  a.download='winter-post-'+Date.now()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)
+});
+$('restore').onclick=()=>$('file').click();
+$('file').onchange=()=>run(async()=>{
+  const file=$('file').files[0];$('file').value='';if(!file)return;
+  const data=JSON.parse(await file.text());
+  if(data.version!==1||!Array.isArray(data.rows))throw Error('备份格式不正确');
+  if(!confirm('导入 '+data.rows.length+' 封，保留原公开状态，已有编号跳过。只导入可信备份。'))return;
+  let count=0;
+  for(const row of data.rows){if((await api('restore',{row})).added)count++;$('status').textContent='已新增 '+count+' 封'}
+  await load();$('status').textContent+=' · 本次新增 '+count+' 封'
+});
+</script></html>

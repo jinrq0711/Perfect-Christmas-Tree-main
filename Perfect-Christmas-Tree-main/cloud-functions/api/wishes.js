@@ -1,0 +1,86 @@
+// Public reads return only the text and optional signature. Admin actions require a server-side token.
+const reply=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{
+  'Content-Type':'application/json; charset=utf-8','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'
+}});
+const idPattern=/^[a-f0-9]{32}$/;
+const bad=()=>{throw new TypeError('invalid input')};
+function clean(value,max){
+  if(typeof value!=='string')bad();
+  const s=value.trim().replace(/\s+/gu,' ');
+  if([...s].length>max||/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/u.test(s))bad();
+  return s;
+}
+function letter(data,restore){
+  const body=clean(data.body,80),name=clean(data.name??'',12);
+  if(!body)bad();
+  const id=restore?data.id:Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('');
+  if(typeof id!=='string'||!idPattern.test(id))bad();
+  const created=restore?data.created:Date.now();
+  if(!Number.isSafeInteger(created)||created<0||created>8640000000000000)bad();
+  if(restore&&typeof data.published!=='boolean')bad();
+  return {id,body,name,created,published:restore&&data.published};
+}
+const recent=new Map();
+async function handle(request,env,store){
+  const fail=(status)=>reply({error:status},status);
+  try{
+    if(request.method==='GET'){
+      const row=await store.draw();
+      return reply({wish:row?.published?[row.body,row.name]:null});
+    }
+    if(request.method!=='POST')return fail(405);
+    if(request.headers.get('content-type')?.split(';')[0]!=='application/json')return fail(415);
+    if(+request.headers.get('content-length')>4096)return fail(413);
+    const raw=await request.text();
+    if(raw.length>4096)return fail(413);
+    let d;
+    try{d=JSON.parse(raw)}catch{return fail(400)}
+    if(!d||typeof d!=='object')return fail(400);
+    if(d.action==='send'){
+      if(env.WISH_PAUSED==='1')return fail(503);
+      let row;
+      try{row=letter(d,false)}catch{return fail(400)}
+      // Best effort per warm instance. Configure rate limiting at the site for production.
+      const ip=request.headers.get('eo-connecting-ip')||request.headers.get('x-real-ip');
+      if(ip){
+        if(Date.now()-(recent.get(ip)||0)<5000)return fail(429);
+        if(recent.size>=2048)recent.delete(recent.keys().next().value);
+        recent.set(ip,Date.now());
+      }
+      await store.add(row);
+      return reply({pending:true},201);
+    }
+    if(!env.WISH_ADMIN||env.WISH_ADMIN.length<32||request.headers.get('authorization')!=='Bearer '+env.WISH_ADMIN)return fail(403);
+    if(d.action==='list'){
+      if(typeof d.cursor!=='string'||d.cursor.length>1024)return fail(400);
+      return reply(await store.list(d.cursor));
+    }
+    if(d.action==='restore'){
+      let row;
+      try{row=letter(d.row,true)}catch{return fail(400)}
+      return reply({added:await store.add(row)});
+    }
+    if(typeof d.id!=='string'||!idPattern.test(d.id))return fail(400);
+    if(d.action==='approve')await store.approve(d.id);
+    else if(d.action==='delete')await store.remove(d.id);
+    else return fail(400);
+    return reply({ok:true});
+  }catch{return fail(503)}
+}
+
+
+export async function onRequest({request,env}){
+  async function rpc(op,item={}){
+      const url=new URL(env.WISH_REST+'/rpc/winter_post');
+      if(url.protocol!=='https:')throw Error();
+      const res=await fetch(url,{method:'POST',redirect:'error',headers:{
+        Authorization:'Bearer '+env.WISH_KEY,'Content-Type':'application/json'
+      },body:JSON.stringify({op,item})});
+      if(!res.ok)throw Error();
+      return res.json();
+  }
+  return handle(request,env,{
+    draw:()=>rpc('draw'),list:cursor=>rpc('list',{cursor}),add:item=>rpc('add',item),
+    approve:id=>rpc('approve',{id}),remove:id=>rpc('remove',{id})
+  });
+}
