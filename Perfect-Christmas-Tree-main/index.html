@@ -47,7 +47,7 @@ html, body {
 .load-title { font-size: 15px; letter-spacing: .34em; color: var(--gold); text-transform: uppercase; }
 .load-sub { font-size: 12.5px; color: rgba(214, 231, 255, .66); letter-spacing: .06em; min-height: 18px; }
 .load-track { width: min(64vw, 260px); height: 3px; border-radius: 3px; background: rgba(255,255,255,.10); overflow: hidden; }
-#loading-bar { height: 100%; width: 0%; border-radius: 3px;
+#loading-bar, #inkBar { height: 100%; width: 0%; border-radius: 3px;
   background: linear-gradient(90deg, #7fb6ff, #f3d9a4); transition: width .25s ease; }
 
 /* ---------- 提示 ---------- */
@@ -469,7 +469,7 @@ body:has(#paper[open]) :is(#btn-flow,#btn-clean,#guideWish){visibility:hidden} @
 #paper #sendWish{display:flex;align-items:center;justify-content:center;gap:10px;letter-spacing:2px;color:#ffefcc;margin:24px 0 12px;width:100%;height:44px;background:#174a3f;border-radius:4px;box-shadow:inset 0 0 0 3px #174a3f,inset 0 0 0 4px #ecd09c66}
 #paper #sendWish:disabled{opacity:.65;cursor:default}
 #paper footer{text-align:center;color:#756b57;font-size:11px;letter-spacing:1px}
-@font-face{font-family:WinterInk;src:url("./winter-ink.woff") format("woff");font-display:swap}
+
 #paper :is(h2,input,textarea){font-family:WinterInk,"Kaiti SC",KaiTi,serif;font-weight:400}
 #paper :is(input,textarea){font-size:19px}
 
@@ -577,6 +577,23 @@ body.personal:not(.reading-letter) #guideWish:after{content:attr(data-hint);font
   <span aria-hidden="true">轻点雪花中心</span>
 </button>
 
+<style>
+#inkWait{position:fixed;inset:0;margin:auto;padding:30px 12px 14px;width:min(92vw,346px);color:#fff;
+  background:radial-gradient(ellipse at 50% 22%,#13243bfa,#050a14f7 80%);border:1px solid #bcd9fe38;border-radius:20px}
+#inkWait[open]{display:flex;flex-direction:column;align-items:center;gap:15px;animation:winterRise .25s ease-out}
+#inkWait::backdrop{background:#0206109c}
+#inkWait .load-sub{text-align:center;color:#dae8f6}
+#inkWait button{font:14px system-ui;min-height:42px;padding:0 18px;background:none;color:#c0d4e8;border:0;cursor:pointer}
+#inkWait #inkRetry{color:#ffe1a4}
+#inkWait button[hidden]{display:none}
+</style>
+<dialog id="inkWait" aria-labelledby="inkTitle" aria-describedby="inkMessage">
+  <div class="load-star"></div>
+  <div class="load-title" id="inkTitle">Winter Post</div>
+  <div class="load-sub" role="status" id="inkMessage">正在加载手写字体…</div>
+  <div class="load-track"><div id="inkBar"></div></div>
+  <div><button type="button" id="inkCancel">取消</button><button type="button" id="inkRetry" hidden>重新加载</button></div>
+</dialog>
 <div id="loading">
   <div class="load-star"></div>
   <div class="load-title">Perfect Christmas Tree</div>
@@ -5135,7 +5152,7 @@ void main() {
     function tap(e){
       const p=hit(e.clientX,e.clientY);
       if(p){
-        openGift(p);
+        withInk(()=>openGift(p));
         return true
       }
       if(anim){dismiss();return true}return false
@@ -5201,7 +5218,83 @@ void main() {
       if(!send&&leaving&&!reducedMotion)glow(sx,sy,78,ease((t-hold-depart*.44)/(depart*.31))*fade*2);
       return [p.id,lift,p.half,1]
     }
-    return {paint,tap,dismiss}
+    // One download for prefetch and all entry points. Keep the requested action until the face is usable.
+    const waitInk=$('inkWait'),inkBar=$('inkBar'),inkMessage=$('inkMessage'),retryInk=$('inkRetry');
+    let inkReady=false,inkTask=null,inkAction=null,inkDelay,inkAttempts=0;
+    function inkProgress(percent,label){
+      inkBar.style.width=percent+'%';
+      inkMessage.textContent=label;
+    }
+    async function downloadInk(){
+      const controller=new AbortController();
+      const timeout=setTimeout(()=>controller.abort(),30000);
+      try{
+        const res=await fetch('./winter-ink.woff',{signal:controller.signal,cache:inkAttempts++?'reload':'default'});
+        if(!res.ok)throw Error('font unavailable');
+        let data;
+        if(res.body?.getReader){
+          const reader=res.body.getReader(),chunks=[];
+          let size=0,last=-1;
+          while(true){
+            const {done,value}=await reader.read();
+            if(done)break;
+            chunks.push(value);size+=value.byteLength;
+            const percent=Math.min(99,Math.floor(100*size/4392880));
+            if(last!==percent){inkProgress(percent,'正在加载手写字体 · '+percent+'%');last=percent}
+          }
+          data=new Uint8Array(size);
+          let offset=0;
+          for(const chunk of chunks){data.set(chunk,offset);offset+=chunk.byteLength}
+        }else data=await res.arrayBuffer();
+        inkProgress(99,'正在准备笔墨…');
+        const face=await new FontFace('WinterInk',data).load();
+        document.fonts.add(face);
+        await document.fonts.load('24px WinterInk','祝福');
+        inkReady=true;
+        inkProgress(100,'手写字体已就绪');
+      }finally{clearTimeout(timeout)}
+    }
+    function warmInk(){
+      if(inkReady||inkTask)return;
+      retryInk.hidden=true;
+      inkProgress(0,'正在加载手写字体…');
+      inkTask=downloadInk().then(()=>{
+        clearTimeout(inkDelay);
+        if(waitInk.open)inkDelay=setTimeout(finishInk,240);
+        else finishInk();
+      },()=>{
+        clearTimeout(inkDelay);
+        if(!inkAction)return;
+        inkProgress(0,'手写字体加载失败，请检查网络后重试');
+        retryInk.hidden=false;
+        if(!waitInk.open)waitInk.showModal();
+      }).finally(()=>{inkTask=null});
+    }
+    function finishInk(){
+      const run=inkAction;
+      inkAction=null;
+      if(waitInk.open)waitInk.close();
+      if(run)run();
+    }
+    function withInk(action){
+      if(inkAction)return;
+      if(inkReady)return action();
+      inkAction=action;
+      inkDelay=setTimeout(()=>{if(inkAction&&!waitInk.open)waitInk.showModal()},150);
+      warmInk();
+    }
+    function cancelInk(){
+      clearTimeout(inkDelay);inkAction=null;
+      if(waitInk.open)waitInk.close();
+    }
+    waitInk.onkeydown=e=>e.stopPropagation();
+    waitInk.oncancel=e=>{e.preventDefault();cancelInk()};
+    $('inkCancel').onclick=cancelInk;
+    retryInk.onclick=warmInk;
+    const openEnvelope=$('writeWish').onclick;
+    $('writeWish').onclick=()=>withInk(openEnvelope);
+
+    return {paint,tap,dismiss,warmInk}
   })();
 
   async function boot() {
@@ -5245,7 +5338,7 @@ void main() {
     if (reducedMotion) S.introT = CRYSTAL_TIME;
 
     await ensureExtras();
-    setTimeout(()=>document.fonts.load('24px WinterInk','祝福').catch(()=>{}),750);
+    setTimeout(post.warmInk,750);
     S.giftsOn=S.bellsOn=true;
     S.giftsFade=S.bellsFade=1;
     syncDecorations();
