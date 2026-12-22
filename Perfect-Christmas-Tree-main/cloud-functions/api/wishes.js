@@ -21,6 +21,11 @@ function letter(data,restore){
   return {id,body,name,created,published:restore&&data.published};
 }
 const recent=new Map();
+async function ownerDigest(token){
+  if(typeof token!=='string'||! /^[a-f0-9]{64}$/.test(token))return null;
+  const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(token));
+  return Array.from(new Uint8Array(hash),n=>n.toString(16).padStart(2,'0')).join('');
+}
 async function handle(request,env,store){
   const fail=(status)=>reply({error:status},status);
   try{
@@ -36,6 +41,12 @@ async function handle(request,env,store){
     let d;
     try{d=JSON.parse(raw)}catch{return fail(400)}
     if(!d||typeof d!=='object')return fail(400);
+    if(d.action==='removeMine'){
+      const owner=await ownerDigest(d.token);
+      if(!store.tree||!owner||typeof d.id!=='string'||!idPattern.test(d.id))return fail(400);
+      const result=await store.tree('removeMine',{id:d.id,owner});
+      return result.removed===true?reply({removed:true}):fail(404);
+    }
     if(d.action==='unseal'){
       if(!store.tree||typeof d.id!=='string'||!idPattern.test(d.id))return fail(400);
       const result=await store.tree('unseal',{id:d.id});
@@ -59,13 +70,16 @@ async function handle(request,env,store){
       if(d.action==='seal'){
         const fingerprint=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(d.envelope+':'+d.opens));
         const id=Array.from(new Uint8Array(fingerprint,0,16),n=>n.toString(16).padStart(2,'0')).join('');
-        const result=await store.tree('seal',{id,envelope:d.envelope,opens:d.opens});
+        const owner=await ownerDigest(d.token);
+        if(d.token!==undefined&&!owner)return fail(400);
+        const result=await store.tree('seal',{id,envelope:d.envelope,opens:d.opens,...(owner?{owner}:{})});
         return result.saved?reply({id},201):fail(result.invalidTime?400:503);
       }
       await store.add(row);
       return reply({pending:true},201);
     }
     if(!env.WISH_ADMIN||env.WISH_ADMIN.length<32||request.headers.get('authorization')!=='Bearer '+env.WISH_ADMIN)return fail(403);
+    if(d.action==='treeStats'&&store.tree)return reply(await store.tree('stats',{}));
     if(d.action==='list'){
       if(typeof d.cursor!=='string'||d.cursor.length>1024)return fail(400);
       return reply(await store.list(d.cursor));
